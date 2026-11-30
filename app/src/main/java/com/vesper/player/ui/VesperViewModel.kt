@@ -455,7 +455,7 @@ class VesperViewModel @Inject constructor(
             trackDao.upsertTracks(listOf(persistableTrack.toEntity()))
             trackDao.markPlayed(playableTrack.id, System.currentTimeMillis())
 
-            val queue = (uiState.value.allTracks + playableTrack).distinctBy { it.id }
+            val queue = (listOf(playableTrack) + uiState.value.allTracks).distinctBy { it.id }
             playbackController.playQueue(queue, playableTrack.id)
 
             _local.update {
