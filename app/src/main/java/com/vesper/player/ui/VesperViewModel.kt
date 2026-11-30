@@ -357,23 +357,42 @@ class VesperViewModel @Inject constructor(
 
     fun playTrack(track: Track) {
         viewModelScope.launch {
-            // Prefer cached local file if present, else existing mediaUri, else resolve stream URL via NewPipeExtractor
+            // Prefer cached local file if present, else existing mediaUri, else resolve stream URL
+            val trackWithSource = if (track.mediaUri.isNullOrBlank() && track.sourceUrl.isNullOrBlank()) {
+                val match = streamRepository.searchTracks(
+                    query = "${track.title} ${track.artist}",
+                    source = AudioSourceType.YOUTUBE_MUSIC,
+                    limit = 1
+                ).tracks.firstOrNull()
+                if (match != null) {
+                    track.copy(
+                        sourceUrl = match.sourceUrl,
+                        artworkUrl = track.artworkUrl ?: match.artworkUrl
+                    )
+                } else {
+                    track
+                }
+            } else {
+                track
+            }
+
             val playableTrack = when {
-                !track.localCachePath.isNullOrBlank() -> track.copy(mediaUri = "file://${track.localCachePath}")
-                !track.mediaUri.isNullOrBlank() -> track
-                !track.sourceUrl.isNullOrBlank() -> {
-                    val resolved = streamRepository.resolvePlayableStream(track)
+                !trackWithSource.localCachePath.isNullOrBlank() ->
+                    trackWithSource.copy(mediaUri = "file://${trackWithSource.localCachePath}")
+                !trackWithSource.mediaUri.isNullOrBlank() -> trackWithSource
+                !trackWithSource.sourceUrl.isNullOrBlank() -> {
+                    val resolved = streamRepository.resolvePlayableStream(trackWithSource)
                     if (resolved != null) {
-                        track.copy(
+                        trackWithSource.copy(
                             mediaUri = resolved.streamUrl,
                             codec = resolved.codec,
-                            bitrateKbps = resolved.bitrateKbps ?: track.bitrateKbps
+                            bitrateKbps = resolved.bitrateKbps ?: trackWithSource.bitrateKbps
                         )
                     } else {
-                        track
+                        trackWithSource
                     }
                 }
-                else -> track
+                else -> trackWithSource
             }
 
             // Persist streamed track into Room so Recently Played & Lyrics work seamlessly
@@ -398,7 +417,12 @@ class VesperViewModel @Inject constructor(
     }
 
     fun togglePlayPause() {
-        val next = !uiState.value.isPlaying
+        val state = uiState.value
+        val next = !state.isPlaying
+        if (next && !playbackController.snapshot.value.usingRealPlayer && state.currentTrack != null) {
+            playTrack(state.currentTrack)
+            return
+        }
         playbackController.setPlaying(next)
         _local.update { it.copy(isPlaying = next) }
     }

@@ -4,6 +4,16 @@ import com.vesper.player.domain.model.AudioSourceType
 import com.vesper.player.domain.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.localization.Localization
@@ -32,6 +42,8 @@ data class RemoteSearchOutcome(
 class AccountlessStreamRepository @Inject constructor(
     private val downloader: VesperNewPipeDownloader
 ) {
+    private val json = Json { ignoreUnknownKeys = true }
+
     @Volatile
     private var initialized = false
 
@@ -49,7 +61,7 @@ class AccountlessStreamRepository @Inject constructor(
     suspend fun searchTracks(
         query: String,
         source: AudioSourceType?,
-        limit: Int = 12
+        limit: Int = 15
     ): RemoteSearchOutcome = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext RemoteSearchOutcome(emptyList())
         ensureInit()
@@ -58,51 +70,167 @@ class AccountlessStreamRepository @Inject constructor(
         val errors = mutableListOf<String>()
 
         if (source == null || source == AudioSourceType.YOUTUBE_MUSIC) {
-            val ytResult = runCatching {
-                val ytService = ServiceList.YouTube
-                val items = runCatching {
-                    val musicExtractor = ytService.getSearchExtractor(query, listOf("music_songs"), "")
-                    SearchInfo.getInfo(musicExtractor).relatedItems
-                        .filterIsInstance<StreamInfoItem>()
-                }.getOrElse { emptyList() }
-
-                val finalItems = if (items.isNotEmpty()) {
-                    items
+            val ytMusicResult = runCatching { searchYouTubeMusicInnerTube(query, limit) }
+            ytMusicResult.onSuccess { tracks ->
+                if (tracks.isNotEmpty()) {
+                    results.addAll(tracks)
                 } else {
-                    val generalExtractor = ytService.getSearchExtractor(query)
-                    SearchInfo.getInfo(generalExtractor).relatedItems
-                        .filterIsInstance<StreamInfoItem>()
+                    // Fallback to NewPipeExtractor YouTube search
+                    runCatching {
+                        val extractor = ServiceList.YouTube.getSearchExtractor(query)
+                        SearchInfo.getInfo(extractor).relatedItems
+                            .filterIsInstance<StreamInfoItem>()
+                            .take(limit)
+                            .map { it.toDomainTrack(AudioSourceType.YOUTUBE_MUSIC) }
+                    }.onSuccess { results.addAll(it) }
+                        .onFailure { err -> errors.add("YouTube Music: ${err.message ?: err.javaClass.simpleName}") }
                 }
-
-                finalItems.take(limit).map { it.toDomainTrack(AudioSourceType.YOUTUBE_MUSIC) }
-            }
-
-            ytResult.onSuccess { results.addAll(it) }
-            ytResult.onFailure { err ->
-                errors.add("YouTube Music: ${err.message ?: err.javaClass.simpleName}")
+            }.onFailure { err ->
+                // Fallback to NewPipeExtractor YouTube search if InnerTube fails
+                runCatching {
+                    val extractor = ServiceList.YouTube.getSearchExtractor(query)
+                    SearchInfo.getInfo(extractor).relatedItems
+                        .filterIsInstance<StreamInfoItem>()
+                        .take(limit)
+                        .map { it.toDomainTrack(AudioSourceType.YOUTUBE_MUSIC) }
+                }.onSuccess { results.addAll(it) }
+                    .onFailure { errors.add("YouTube Music: ${err.message ?: err.javaClass.simpleName}") }
             }
         }
 
         if (source == null || source == AudioSourceType.SOUNDCLOUD) {
-            val scResult = runCatching {
-                val scService = ServiceList.SoundCloud
-                val extractor = scService.getSearchExtractor(query)
+            runCatching {
+                val extractor = ServiceList.SoundCloud.getSearchExtractor(query)
                 SearchInfo.getInfo(extractor).relatedItems
                     .filterIsInstance<StreamInfoItem>()
                     .take(limit)
                     .map { it.toDomainTrack(AudioSourceType.SOUNDCLOUD) }
-            }
-
-            scResult.onSuccess { results.addAll(it) }
-            scResult.onFailure { err ->
-                errors.add("SoundCloud: ${err.message ?: err.javaClass.simpleName}")
-            }
+            }.onSuccess { results.addAll(it) }
+                .onFailure { err ->
+                    if (source == AudioSourceType.SOUNDCLOUD) {
+                        errors.add("SoundCloud: ${err.message ?: err.javaClass.simpleName}")
+                    }
+                }
         }
 
         RemoteSearchOutcome(
-            tracks = results,
+            tracks = results.distinctBy { it.id },
             errorMessage = if (results.isEmpty() && errors.isNotEmpty()) errors.joinToString(" • ") else null
         )
+    }
+
+    private fun searchYouTubeMusicInnerTube(query: String, limit: Int): List<Track> {
+        val escapedQuery = query.replace("\\", "\\\\").replace("\"", "\\\"")
+        val payload = """
+            {
+              "context": {
+                "client": {
+                  "clientName": "WEB_REMIX",
+                  "clientVersion": "1.20241127.01.00",
+                  "hl": "en",
+                  "gl": "US"
+                }
+              },
+              "query": "$escapedQuery",
+              "params": "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
+            }
+        """.trimIndent()
+
+        val req = Request.Builder()
+            .url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .header("Origin", "https://music.youtube.com")
+            .build()
+
+        val body = downloader.okHttpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            resp.body?.string().orEmpty()
+        }
+
+        val root = json.parseToJsonElement(body)
+        val renderers = mutableListOf<JsonObject>()
+        collectMusicRenderers(root, renderers)
+
+        return renderers.mapNotNull { renderer ->
+            parseMusicRenderer(renderer)
+        }.distinctBy { it.id }.take(limit)
+    }
+
+    private fun collectMusicRenderers(element: JsonElement, out: MutableList<JsonObject>) {
+        when (element) {
+            is JsonObject -> {
+                val item = element["musicResponsiveListItemRenderer"]?.jsonObject
+                if (item != null) {
+                    out.add(item)
+                } else {
+                    element.values.forEach { collectMusicRenderers(it, out) }
+                }
+            }
+            is JsonArray -> element.forEach { collectMusicRenderers(it, out) }
+            else -> Unit
+        }
+    }
+
+    private fun parseMusicRenderer(renderer: JsonObject): Track? {
+        val videoId = renderer["playlistItemData"]?.jsonObject?.get("videoId")?.jsonPrimitive?.content
+            ?: renderer["overlay"]?.jsonObject
+                ?.get("musicItemThumbnailOverlayRenderer")?.jsonObject
+                ?.get("content")?.jsonObject
+                ?.get("musicPlayButtonRenderer")?.jsonObject
+                ?.get("playNavigationEndpoint")?.jsonObject
+                ?.get("watchEndpoint")?.jsonObject
+                ?.get("videoId")?.jsonPrimitive?.content
+            ?: return null
+
+        val flexColumns = renderer["flexColumns"]?.jsonArray ?: return null
+        val title = flexColumns.getOrNull(0)?.jsonObject
+            ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
+            ?.get("text")?.jsonObject
+            ?.get("runs")?.jsonArray
+            ?.firstOrNull()?.jsonObject
+            ?.get("text")?.jsonPrimitive?.content
+            ?: return null
+
+        val subtitleRuns = flexColumns.getOrNull(1)?.jsonObject
+            ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObject
+            ?.get("text")?.jsonObject
+            ?.get("runs")?.jsonArray
+            ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }
+            ?: emptyList()
+
+        val artist = subtitleRuns.firstOrNull { it != " • " && it != " & " && !it.contains(":") }
+            ?: "YouTube Music"
+        val durationText = subtitleRuns.lastOrNull { Regex("""^\d+:\d{2}$""").matches(it.trim()) }
+        val durationMs = durationText?.let { parseDurationMs(it.trim()) } ?: 210_000L
+
+        val thumbUrl = renderer["thumbnail"]?.jsonObject
+            ?.get("musicThumbnailRenderer")?.jsonObject
+            ?.get("thumbnail")?.jsonObject
+            ?.get("thumbnails")?.jsonArray
+            ?.lastOrNull()?.jsonObject
+            ?.get("url")?.jsonPrimitive?.content
+
+        val pageUrl = "https://www.youtube.com/watch?v=$videoId"
+        return buildStreamTrack(
+            id = "ytm_$videoId",
+            title = title,
+            artist = artist,
+            album = "YouTube Music",
+            durationMs = durationMs,
+            artworkUrl = thumbUrl,
+            sourceUrl = pageUrl,
+            sourceType = AudioSourceType.YOUTUBE_MUSIC
+        )
+    }
+
+    private fun parseDurationMs(mmss: String): Long {
+        val parts = mmss.split(":").mapNotNull { it.toLongOrNull() }
+        return when (parts.size) {
+            2 -> (parts[0] * 60L + parts[1]) * 1000L
+            3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+            else -> 210_000L
+        }
     }
 
     suspend fun resolvePlayableStream(track: Track): ResolvedStream? = withContext(Dispatchers.IO) {
@@ -115,7 +243,8 @@ class AccountlessStreamRepository @Inject constructor(
             AudioSourceType.LOCAL -> return@withContext null
         }
 
-        runCatching {
+        // Primary: NewPipeExtractor StreamInfo
+        val newPipeStream = runCatching {
             val info = StreamInfo.getInfo(service, pageUrl)
             val bestAudio = info.audioStreams
                 .filter { !it.content.isNullOrBlank() }
@@ -126,6 +255,75 @@ class AccountlessStreamRepository @Inject constructor(
                 streamUrl = bestAudio.content,
                 codec = bestAudio.format?.name?.uppercase() ?: "OPUS",
                 bitrateKbps = bestAudio.averageBitrate.takeIf { it > 0 }
+            )
+        }.getOrNull()
+
+        if (newPipeStream != null) return@withContext newPipeStream
+
+        // Fallback for YouTube: InnerTube ANDROID_VR player endpoint
+        if (track.sourceType == AudioSourceType.YOUTUBE_MUSIC) {
+            val videoId = Regex("""[?&]v=([a-zA-Z0-9_-]{11})""").find(pageUrl)?.groupValues?.getOrNull(1)
+            if (videoId != null) {
+                return@withContext resolveViaAndroidVrPlayer(videoId)
+            }
+        }
+        null
+    }
+
+    private fun resolveViaAndroidVrPlayer(videoId: String): ResolvedStream? {
+        return runCatching {
+            val payload = """
+                {
+                  "context": {
+                    "client": {
+                      "clientName": "ANDROID_VR",
+                      "clientVersion": "1.60.19",
+                      "deviceMake": "Oculus",
+                      "deviceModel": "Quest 3",
+                      "androidSdkVersion": 32,
+                      "hl": "en",
+                      "gl": "US"
+                    }
+                  },
+                  "videoId": "$videoId"
+                }
+            """.trimIndent()
+
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header(
+                    "User-Agent",
+                    "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+                )
+                .build()
+
+            val body = downloader.okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body?.string().orEmpty()
+            }
+
+            val root = json.parseToJsonElement(body).jsonObject
+            val formats = root["streamingData"]?.jsonObject?.get("adaptiveFormats")?.jsonArray
+                ?: return@runCatching null
+
+            val audioFormat = formats
+                .map { it.jsonObject }
+                .filter {
+                    val mime = it["mimeType"]?.jsonPrimitive?.content.orEmpty()
+                    val url = it["url"]?.jsonPrimitive?.content
+                    mime.startsWith("audio/") && !url.isNullOrBlank()
+                }
+                .maxByOrNull { it["bitrate"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0 }
+                ?: return@runCatching null
+
+            val streamUrl = audioFormat["url"]?.jsonPrimitive?.content ?: return@runCatching null
+            val mime = audioFormat["mimeType"]?.jsonPrimitive?.content.orEmpty()
+            val bitrate = audioFormat["bitrate"]?.jsonPrimitive?.content?.toIntOrNull()?.div(1000)
+            ResolvedStream(
+                streamUrl = streamUrl,
+                codec = if (mime.contains("opus", ignoreCase = true)) "OPUS" else "AAC",
+                bitrateKbps = bitrate
             )
         }.getOrNull()
     }
@@ -143,23 +341,45 @@ class AccountlessStreamRepository @Inject constructor(
         val titleText = name ?: "Untitled"
         val artistText = uploaderName ?: "Unknown Artist"
         val durationMs = if (duration > 0) duration * 1000L else 180_000L
-        val seed = abs(titleText.hashCode() % 100)
-        val peaks = List(56) { i ->
-            val a = abs(sin((i * 0.37f) + seed * 1.13f))
-            val b = abs(sin((i * 0.83f) + seed * 0.47f))
-            (0.22f + 0.72f * (a * 0.65f + b * 0.35f)).coerceIn(0.18f, 0.98f)
-        }
         val thumbUrl = thumbnails.firstOrNull()?.url
-
-        return Track(
-            id = "${sourceType.name.lowercase()}_${UUID.nameUUIDFromBytes((url ?: titleText).toByteArray())}",
+        val id = "${sourceType.name.lowercase()}_${UUID.nameUUIDFromBytes((url ?: titleText).toByteArray())}"
+        return buildStreamTrack(
+            id = id,
             title = titleText,
             artist = artistText,
             album = if (sourceType == AudioSourceType.YOUTUBE_MUSIC) "YouTube Music" else "SoundCloud",
             durationMs = durationMs,
             artworkUrl = thumbUrl,
-            mediaUri = null,
             sourceUrl = url,
+            sourceType = sourceType
+        )
+    }
+
+    private fun buildStreamTrack(
+        id: String,
+        title: String,
+        artist: String,
+        album: String,
+        durationMs: Long,
+        artworkUrl: String?,
+        sourceUrl: String?,
+        sourceType: AudioSourceType
+    ): Track {
+        val seed = abs(title.hashCode() % 100)
+        val peaks = List(56) { i ->
+            val a = abs(sin((i * 0.37f) + seed * 1.13f))
+            val b = abs(sin((i * 0.83f) + seed * 0.47f))
+            (0.22f + 0.72f * (a * 0.65f + b * 0.35f)).coerceIn(0.18f, 0.98f)
+        }
+        return Track(
+            id = id,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            artworkUrl = artworkUrl,
+            mediaUri = null,
+            sourceUrl = sourceUrl,
             codec = "OPUS",
             bitrateKbps = 160,
             sourceType = sourceType,

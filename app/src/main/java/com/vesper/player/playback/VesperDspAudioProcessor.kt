@@ -78,10 +78,19 @@ class VesperDspAudioProcessor @Inject constructor() : BaseAudioProcessor() {
         val outBuffer = replaceOutputBuffer(inputBuffer.remaining())
 
         val effectiveReplayGain = if (current.replayGainMode == ReplayGainMode.OFF) 0f else replayGainDb
-        val preampLinear = 10f.pow((current.preampDb + effectiveReplayGain) / 20f)
-        val eqActive = current.eqEnabled
+        val totalPreampDb = current.preampDb + effectiveReplayGain
+        val eqActive = current.eqEnabled && current.eqBandGainsDb.any { kotlin.math.abs(it) >= 0.05f }
         val crossfeedActive = current.headphoneCrossfeed && channelCount == 2
         val limiterActive = current.softLimiterEnabled
+
+        // Bit-perfect pass-through when EQ is flat, crossfeed is off, and preamp is 0 dB
+        if (!eqActive && !crossfeedActive && kotlin.math.abs(totalPreampDb) < 0.05f) {
+            outBuffer.put(inputBuffer)
+            outBuffer.flip()
+            return
+        }
+
+        val preampLinear = 10f.pow(totalPreampDb / 20f)
 
         // Crossfeed 700 Hz 1-pole lowpass coefficient
         val cfAlpha = (1f - kotlin.math.exp((-2.0 * PI * 700.0) / sampleRate)).toFloat()

@@ -38,6 +38,7 @@ class PlaybackController @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var mediaController: MediaController? = null
+    private var pendingQueue: Pair<List<Track>, String>? = null
 
     private val _snapshot = MutableStateFlow(PlaybackStateSnapshot())
     val snapshot: StateFlow<PlaybackStateSnapshot> = _snapshot.asStateFlow()
@@ -83,6 +84,10 @@ class PlaybackController @Inject constructor(
                             }
                         }
                     })
+                    pendingQueue?.let { (tracks, startId) ->
+                        pendingQueue = null
+                        playQueue(tracks, startId)
+                    }
                 }
             },
             ContextCompat.getMainExecutor(context)
@@ -109,8 +114,8 @@ class PlaybackController @Inject constructor(
         val playable = tracks.filter { !it.mediaUri.isNullOrBlank() }
         val startTarget = tracks.firstOrNull { it.id == startTrackId }
 
-        if (startTarget?.mediaUri.isNullOrBlank() || mediaController == null) {
-            // Seeded sample track without an underlying audio file URI
+        if (startTarget?.mediaUri.isNullOrBlank()) {
+            // Track has no playable URI yet
             _snapshot.value = PlaybackStateSnapshot(
                 activeTrackId = startTrackId,
                 isPlaying = true,
@@ -121,7 +126,18 @@ class PlaybackController @Inject constructor(
             return
         }
 
-        val controller = mediaController ?: return
+        val controller = mediaController
+        if (controller == null) {
+            pendingQueue = tracks to startTrackId
+            _snapshot.value = PlaybackStateSnapshot(
+                activeTrackId = startTrackId,
+                isPlaying = true,
+                positionMs = 0L,
+                durationMs = startTarget?.durationMs ?: 0L,
+                usingRealPlayer = false
+            )
+            return
+        }
         val items = playable.map { it.toMediaItem() }
         val startIndex = playable.indexOfFirst { it.id == startTrackId }.coerceAtLeast(0)
 
