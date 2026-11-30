@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -53,17 +55,26 @@ fun VesperFloatingNavBar(
     onSelectTab: (VesperTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalVesperTokens.current
     val appearance = LocalAppearanceSettings.current
 
     VesperGlassSurface(
-        modifier = modifier.height(56.dp),
+        modifier = modifier
+            .height(60.dp)
+            .shadow(14.dp, RoundedCornerShape(50))
+            .border(
+                width = 1.dp,
+                color = tokens.textPrimary.copy(alpha = if (tokens.isDark) 0.14f else 0.12f),
+                shape = RoundedCornerShape(50)
+            ),
         shape = RoundedCornerShape(50),
-        elevated = true
+        elevated = true,
+        tintOpacityOverride = if (tokens.isDark) 0.88f else 0.90f
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             VesperTab.entries.forEach { tab ->
                 NavTabItem(
@@ -88,7 +99,7 @@ private fun NavTabItem(
     val interactionSource = remember { MutableInteractionSource() }
 
     val iconAlpha by animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0.56f,
+        targetValue = if (isSelected) 1f else 0.78f,
         animationSpec = if (reduceMotion) snap() else VesperMotion.navSpring(),
         label = "navIconAlpha"
     )
@@ -100,14 +111,14 @@ private fun NavTabItem(
     )
 
     val icon = tabIcon(tab, isSelected)
-    val contentTint = if (isSelected) tokens.textPrimary else tokens.textSecondary
+    val contentTint = if (isSelected) tokens.accent else tokens.textPrimary.copy(alpha = 0.78f)
 
     Box(
         modifier = Modifier
-            .width(72.dp)
-            .height(44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (isSelected) tokens.surfaceSubtle else Color.Transparent)
+            .width(76.dp)
+            .height(46.dp)
+            .clip(RoundedCornerShape(23.dp))
+            .background(if (isSelected) tokens.accent.copy(alpha = 0.16f) else Color.Transparent)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -126,14 +137,14 @@ private fun NavTabItem(
                 contentDescription = null,
                 tint = contentTint,
                 modifier = Modifier
-                    .size(20.dp)
+                    .size(21.dp)
                     .alpha(iconAlpha)
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = tab.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = contentTint.copy(alpha = if (isSelected) 1f else 0.7f),
+                style = MaterialTheme.typography.labelMedium,
+                color = contentTint,
                 maxLines = 1
             )
             Spacer(modifier = Modifier.height(2.dp))
