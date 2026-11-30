@@ -143,8 +143,35 @@ fun HomeScreen(
             }
         }
 
+        // Localized Home Feed Shelves ("Picked For You in ..." and "[Genre] Mixes")
+        uiState.homeFeedShelves.forEach { shelf ->
+            item(key = "shelf_${shelf.id}") {
+                Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
+                    Text(
+                        text = shelf.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.padding(horizontal = VesperSpacing.lg)
+                    )
+
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = VesperSpacing.lg),
+                        horizontalArrangement = Arrangement.spacedBy(VesperSpacing.md)
+                    ) {
+                        items(shelf.tracks, key = { "${shelf.id}_${it.id}" }) { track ->
+                            RecentlyPlayedCard(
+                                track = track,
+                                isActive = track.id == uiState.currentTrack?.id,
+                                onClick = { onPlayTrack(track) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Dynamic Recently Played Shelf
-        if (uiState.recentlyPlayedTracks.isNotEmpty()) {
+        if (uiState.feedPreferences.showRecentlyPlayedShelf && uiState.recentlyPlayedTracks.isNotEmpty()) {
             item(key = "recently_played") {
                 Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
                     Row(
@@ -187,24 +214,26 @@ fun HomeScreen(
         }
 
         // Separate Artists Section
-        item(key = "artists") {
-            Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
-                Text(
-                    text = "Artists",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = tokens.textPrimary,
-                    modifier = Modifier.padding(horizontal = VesperSpacing.lg)
-                )
+        if (uiState.feedPreferences.showArtistsShelf) {
+            item(key = "artists") {
+                Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
+                    Text(
+                        text = "Artists",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.padding(horizontal = VesperSpacing.lg)
+                    )
 
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = VesperSpacing.lg),
-                    horizontalArrangement = Arrangement.spacedBy(VesperSpacing.lg)
-                ) {
-                    items(uiState.artists, key = { it.id }) { artist ->
-                        ArtistAvatarItem(
-                            artist = artist,
-                            onClick = { onOpenArtist(artist) }
-                        )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = VesperSpacing.lg),
+                        horizontalArrangement = Arrangement.spacedBy(VesperSpacing.lg)
+                    ) {
+                        items(uiState.artists, key = { it.id }) { artist ->
+                            ArtistAvatarItem(
+                                artist = artist,
+                                onClick = { onOpenArtist(artist) }
+                            )
+                        }
                     }
                 }
             }

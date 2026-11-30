@@ -19,7 +19,10 @@ import com.vesper.player.data.preferences.AudioPlaybackPreferencesRepository
 import com.vesper.player.data.preferences.ConnectionService
 import com.vesper.player.data.preferences.ConnectionState
 import com.vesper.player.data.preferences.ConnectionsRepository
+import com.vesper.player.data.preferences.FeedPreferencesRepository
 import com.vesper.player.data.remote.AccountlessStreamRepository
+import com.vesper.player.data.remote.HomeFeedRepository
+import com.vesper.player.data.remote.HomeFeedShelf
 import com.vesper.player.data.remote.LrclibLyricsRepository
 import com.vesper.player.data.remote.PlaylistImporterRepository
 import com.vesper.player.domain.model.AppearanceSettings
@@ -28,6 +31,8 @@ import com.vesper.player.domain.model.AudioDspSettings
 import com.vesper.player.domain.model.AudioFocusBehavior
 import com.vesper.player.domain.model.AudioSourceType
 import com.vesper.player.domain.model.EqPreset
+import com.vesper.player.domain.model.FeedPreferences
+import com.vesper.player.domain.model.FeedPriorityMode
 import com.vesper.player.domain.model.HomeFilter
 import com.vesper.player.domain.model.LyricsTextSize
 import com.vesper.player.domain.model.PlaybackAndBehaviorSettings
@@ -91,6 +96,8 @@ data class VesperUiState(
     val appearance: AppearanceSettings = AppearanceSettings(),
     val dsp: AudioDspSettings = AudioDspSettings(),
     val behavior: PlaybackAndBehaviorSettings = PlaybackAndBehaviorSettings(),
+    val feedPreferences: FeedPreferences = FeedPreferences(),
+    val homeFeedShelves: List<HomeFeedShelf> = emptyList(),
     val activeArtistDetail: Artist? = null,
     val isConnectionsSheetOpen: Boolean = false
 ) {
@@ -156,7 +163,8 @@ private data class PrefsBundle(
     val appearance: AppearanceSettings,
     val dsp: AudioDspSettings,
     val behavior: PlaybackAndBehaviorSettings,
-    val connections: List<ConnectionState>
+    val connections: List<ConnectionState>,
+    val feedPreferences: FeedPreferences
 )
 
 private data class DataBundle(
@@ -171,6 +179,8 @@ class VesperViewModel @Inject constructor(
     private val appearanceRepository: AppearancePreferencesRepository,
     private val audioPrefsRepository: AudioPlaybackPreferencesRepository,
     private val connectionsRepository: ConnectionsRepository,
+    private val feedPreferencesRepository: FeedPreferencesRepository,
+    private val homeFeedRepository: HomeFeedRepository,
     private val trackDao: TrackDao,
     private val folderDao: FolderDao,
     private val playlistDao: PlaylistDao,
@@ -185,6 +195,7 @@ class VesperViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _local = MutableStateFlow(LocalEphemeralState())
+    private val _homeFeedShelves = MutableStateFlow<List<HomeFeedShelf>>(emptyList())
     private var sleepTimerJob: Job? = null
     private var searchJob: Job? = null
 
@@ -196,17 +207,19 @@ class VesperViewModel @Inject constructor(
         appearanceRepository.appearanceSettings,
         audioPrefsRepository.dspSettings,
         audioPrefsRepository.behaviorSettings,
-        connectionsRepository.connections
-    ) { appearance, dsp, behavior, connections ->
-        PrefsBundle(appearance, dsp, behavior, connections)
+        connectionsRepository.connections,
+        feedPreferencesRepository.feedPreferences
+    ) { appearance, dsp, behavior, connections, feedPrefs ->
+        PrefsBundle(appearance, dsp, behavior, connections, feedPrefs)
     }
 
     private val dataFlow = combine(
         tracksFlow,
         folderDao.observeFolders(),
         playlistDao.observePlaylists(),
-        offlineCacheManager.cacheBytes
-    ) { tracks, folders, playlists, cacheBytes ->
+        offlineCacheManager.cacheBytes,
+        _homeFeedShelves
+    ) { tracks, folders, playlists, cacheBytes, _ ->
         DataBundle(tracks, folders, playlists, cacheBytes)
     }
 
@@ -216,7 +229,8 @@ class VesperViewModel @Inject constructor(
         dataFlow,
         playbackController.snapshot
     ) { local, prefs, data, playerSnap ->
-        val allKnownTracks = (data.tracks + local.remoteSearchResults).distinctBy { it.id }
+        val shelfTracks = _homeFeedShelves.value.flatMap { it.tracks }
+        val allKnownTracks = (data.tracks + local.remoteSearchResults + shelfTracks).distinctBy { it.id }
         val effectiveTrackId = if (playerSnap.usingRealPlayer && playerSnap.activeTrackId != null) {
             playerSnap.activeTrackId
         } else {
@@ -276,6 +290,8 @@ class VesperViewModel @Inject constructor(
             appearance = prefs.appearance,
             dsp = prefs.dsp,
             behavior = prefs.behavior,
+            feedPreferences = prefs.feedPreferences,
+            homeFeedShelves = _homeFeedShelves.value,
             activeArtistDetail = local.activeArtistDetail,
             isConnectionsSheetOpen = local.isConnectionsSheetOpen
         )
@@ -288,9 +304,28 @@ class VesperViewModel @Inject constructor(
     init {
         seedDatabaseIfEmpty()
         observeDspSettings()
+        observeFeedPreferences()
         startPreviewTicker()
         playbackController.setOnTrackEndedListener {
             onTrackCompleted()
+        }
+    }
+
+    private fun observeFeedPreferences() {
+        viewModelScope.launch {
+            combine(
+                feedPreferencesRepository.feedPreferences,
+                tracksFlow
+            ) { prefs, tracks -> prefs to tracks }
+                .collect { (prefs, tracks) ->
+                    if (!prefs.showPickedForYouShelf && !prefs.showGenreMixesShelf) {
+                        _homeFeedShelves.value = emptyList()
+                    } else {
+                        _homeFeedShelves.value = runCatching {
+                            homeFeedRepository.generateLocalizedShelves(prefs, tracks)
+                        }.getOrDefault(emptyList())
+                    }
+                }
         }
     }
 
@@ -741,4 +776,15 @@ class VesperViewModel @Inject constructor(
     fun setDoubleTapArtworkToFavorite(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setDoubleTapArtworkToFavorite(enabled) }
     fun setBlurInactiveLyricsLines(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setBlurInactiveLyricsLines(enabled) }
     fun setLyricsTextSize(size: LyricsTextSize) = viewModelScope.launch { audioPrefsRepository.setLyricsTextSize(size) }
+
+    // Home Feed & Onboarding Preferences
+    fun toggleFeedLanguage(language: String) = viewModelScope.launch { feedPreferencesRepository.toggleLanguage(language) }
+    fun setFeedContentCountry(code: String) = viewModelScope.launch { feedPreferencesRepository.setContentCountry(code) }
+    fun toggleFeedGenre(genre: String) = viewModelScope.launch { feedPreferencesRepository.toggleGenre(genre) }
+    fun setFeedPriorityMode(mode: FeedPriorityMode) = viewModelScope.launch { feedPreferencesRepository.setFeedPriorityMode(mode) }
+    fun setShowPickedForYouShelf(show: Boolean) = viewModelScope.launch { feedPreferencesRepository.setShowPickedForYouShelf(show) }
+    fun setShowGenreMixesShelf(show: Boolean) = viewModelScope.launch { feedPreferencesRepository.setShowGenreMixesShelf(show) }
+    fun setShowRecentlyPlayedShelf(show: Boolean) = viewModelScope.launch { feedPreferencesRepository.setShowRecentlyPlayedShelf(show) }
+    fun setShowArtistsShelf(show: Boolean) = viewModelScope.launch { feedPreferencesRepository.setShowArtistsShelf(show) }
+    fun replayOnboarding() = viewModelScope.launch { feedPreferencesRepository.setOnboardingCompleted(false) }
 }

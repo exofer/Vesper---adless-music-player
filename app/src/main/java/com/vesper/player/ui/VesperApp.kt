@@ -23,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import com.vesper.player.ui.components.AmbientBackdrop
 import com.vesper.player.ui.components.LocalVesperHazeState
 import com.vesper.player.ui.components.VesperFloatingNavBar
@@ -35,6 +38,7 @@ import com.vesper.player.ui.screens.FullScreenLyricsSheet
 import com.vesper.player.ui.screens.HomeScreen
 import com.vesper.player.ui.screens.LibraryScreen
 import com.vesper.player.ui.screens.NowPlayingSheet
+import com.vesper.player.ui.screens.OnboardingScreen
 import com.vesper.player.ui.screens.ParametricEqSheet
 import com.vesper.player.ui.screens.SearchScreen
 import com.vesper.player.ui.screens.SettingsScreen
@@ -44,26 +48,37 @@ import com.vesper.player.ui.theme.VesperTheme
 
 @Composable
 fun VesperApp(
+    startInOnboarding: Boolean = false,
     viewModel: VesperViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val navController = rememberNavController()
 
     val homeListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
     val libraryListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
 
-    val isActiveTabScrolling = when (uiState.selectedTab) {
-        VesperTab.HOME -> homeListState.isScrollInProgress
-        VesperTab.SEARCH -> searchListState.isScrollInProgress
-        VesperTab.LIBRARY -> libraryListState.isScrollInProgress
-        VesperTab.SETTINGS -> settingsListState.isScrollInProgress
-    }
-
     VesperTheme(appearance = uiState.appearance) {
         val hazeState = remember { HazeState() }
         CompositionLocalProvider(LocalVesperHazeState provides hazeState) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = if (startInOnboarding) "onboarding" else "main",
+            modifier = Modifier.fillMaxSize()
+        ) {
+            composable("onboarding") {
+                OnboardingScreen(
+                    onFinished = {
+                        navController.navigate("main") {
+                            popUpTo("onboarding") { inclusive = true }
+                        }
+                    }
+                )
+            }
+
+            composable("main") {
+                Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -121,6 +136,7 @@ fun VesperApp(
                     appearance = uiState.appearance,
                     dsp = uiState.dsp,
                     behavior = uiState.behavior,
+                    feedPreferences = uiState.feedPreferences,
                     sleepTimerOption = uiState.sleepTimerOption,
                     sleepTimerRemainingMinutes = uiState.sleepTimerRemainingMinutes,
                     musicFolders = uiState.musicFolders,
@@ -134,6 +150,14 @@ fun VesperApp(
                     onArtworkRadiusChange = viewModel::setArtworkCornerRadiusDp,
                     onReduceMotionChange = viewModel::setReduceMotion,
                     onPureOledChange = viewModel::setPureOledBlack,
+                    onToggleFeedLanguage = viewModel::toggleFeedLanguage,
+                    onSelectFeedCountry = viewModel::setFeedContentCountry,
+                    onToggleFeedGenre = viewModel::toggleFeedGenre,
+                    onSelectFeedPriority = viewModel::setFeedPriorityMode,
+                    onShowPickedForYouChange = viewModel::setShowPickedForYouShelf,
+                    onShowGenreMixesChange = viewModel::setShowGenreMixesShelf,
+                    onShowRecentlyPlayedChange = viewModel::setShowRecentlyPlayedShelf,
+                    onShowArtistsChange = viewModel::setShowArtistsShelf,
                     onDirectFloatPcmChange = viewModel::setDirectFloatPcm,
                     onGaplessChange = viewModel::setGaplessPlayback,
                     onCrossfadeChange = viewModel::setCrossfadeSeconds,
@@ -156,7 +180,13 @@ fun VesperApp(
                     backupStatusMessage = uiState.backupStatusMessage,
                     onExportBackup = viewModel::exportBackup,
                     onImportBackup = viewModel::importBackup,
-                    onOpenConnections = { viewModel.setConnectionsSheetOpen(true) }
+                    onOpenConnections = { viewModel.setConnectionsSheetOpen(true) },
+                    onReplayOnboarding = {
+                        viewModel.replayOnboarding()
+                        navController.navigate("onboarding") {
+                            popUpTo("main") { inclusive = true }
+                        }
+                    }
                 )
             }
             }
@@ -290,6 +320,8 @@ fun VesperApp(
                     onSignOut = viewModel::signOutService,
                     onDismiss = { viewModel.setConnectionsSheetOpen(false) }
                 )
+            }
+                }
             }
         }
         }

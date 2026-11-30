@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -29,15 +33,24 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.vesper.player.data.local.FolderEntity
+import com.vesper.player.domain.model.AVAILABLE_CONTENT_REGIONS
+import com.vesper.player.domain.model.AVAILABLE_MUSIC_GENRES
+import com.vesper.player.domain.model.AVAILABLE_MUSIC_LANGUAGES
 import com.vesper.player.domain.model.AppearanceSettings
 import com.vesper.player.domain.model.AudioDspSettings
 import com.vesper.player.domain.model.AudioFocusBehavior
+import com.vesper.player.domain.model.FeedPreferences
+import com.vesper.player.domain.model.FeedPriorityMode
 import com.vesper.player.domain.model.LyricsTextSize
 import com.vesper.player.domain.model.PlaybackAndBehaviorSettings
 import com.vesper.player.domain.model.ReplayGainMode
@@ -51,12 +64,14 @@ import com.vesper.player.ui.theme.tabular
 import com.vesper.player.ui.theme.tokensForPreset
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     selectedCategory: SettingsCategory,
     appearance: AppearanceSettings,
     dsp: AudioDspSettings,
     behavior: PlaybackAndBehaviorSettings,
+    feedPreferences: FeedPreferences,
     sleepTimerOption: SleepTimerOption,
     sleepTimerRemainingMinutes: Int?,
     musicFolders: List<FolderEntity>,
@@ -70,6 +85,14 @@ fun SettingsScreen(
     onArtworkRadiusChange: (Float) -> Unit,
     onReduceMotionChange: (Boolean) -> Unit,
     onPureOledChange: (Boolean) -> Unit,
+    onToggleFeedLanguage: (String) -> Unit,
+    onSelectFeedCountry: (String) -> Unit,
+    onToggleFeedGenre: (String) -> Unit,
+    onSelectFeedPriority: (FeedPriorityMode) -> Unit,
+    onShowPickedForYouChange: (Boolean) -> Unit,
+    onShowGenreMixesChange: (Boolean) -> Unit,
+    onShowRecentlyPlayedChange: (Boolean) -> Unit,
+    onShowArtistsChange: (Boolean) -> Unit,
     onDirectFloatPcmChange: (Boolean) -> Unit,
     onGaplessChange: (Boolean) -> Unit,
     onCrossfadeChange: (Float) -> Unit,
@@ -93,6 +116,7 @@ fun SettingsScreen(
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
     onOpenConnections: () -> Unit,
+    onReplayOnboarding: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalVesperTokens.current
@@ -573,6 +597,211 @@ fun SettingsScreen(
                                         .padding(horizontal = 8.dp, vertical = 6.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 7. Home Feed & Taste
+        if (showSection(SettingsCategory.HOME_FEED)) {
+            item(key = "sec_home_feed") {
+                var regionMenuOpen by remember { mutableStateOf(false) }
+                val regionLabel = AVAILABLE_CONTENT_REGIONS
+                    .firstOrNull { it.code == feedPreferences.contentCountry }?.label
+                    ?: "Auto / Device Region"
+
+                SettingsSectionBlock(title = "Home Feed & Taste") {
+                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                            Text(
+                                text = "Music Languages",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AVAILABLE_MUSIC_LANGUAGES.forEach { lang ->
+                                    val selected = lang in feedPreferences.selectedLanguages
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (selected) tokens.accent else tokens.surfaceSubtle)
+                                            .clickable { onToggleFeedLanguage(lang) }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = lang,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) tokens.onAccent else tokens.textPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { regionMenuOpen = true }
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "Content Region",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = regionLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                                Text(
+                                    text = "Change",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = tokens.accent
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = regionMenuOpen,
+                                onDismissRequest = { regionMenuOpen = false },
+                                containerColor = tokens.glassElevatedTint
+                            ) {
+                                AVAILABLE_CONTENT_REGIONS.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = option.label,
+                                                color = if (option.code == feedPreferences.contentCountry) {
+                                                    tokens.accent
+                                                } else {
+                                                    tokens.textPrimary
+                                                }
+                                            )
+                                        },
+                                        onClick = {
+                                            onSelectFeedCountry(option.code)
+                                            regionMenuOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                            Text(
+                                text = "Preferred Genres & Vibes",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AVAILABLE_MUSIC_GENRES.forEach { genre ->
+                                    val selected = genre in feedPreferences.selectedGenres
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (selected) tokens.accent else tokens.surfaceSubtle)
+                                            .clickable { onToggleFeedGenre(genre) }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = genre,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) tokens.onAccent else tokens.textPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                            Text(
+                                text = "Home Feed Priority",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                                items(FeedPriorityMode.entries, key = { it.name }) { mode ->
+                                    FilterPill(
+                                        label = mode.label,
+                                        selected = feedPreferences.feedPriorityMode == mode,
+                                        onClick = { onSelectFeedPriority(mode) }
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsToggleRow(
+                            title = "Picked For You Shelf",
+                            subtitle = "Localized picks based on your languages",
+                            checked = feedPreferences.showPickedForYouShelf,
+                            onCheckedChange = onShowPickedForYouChange
+                        )
+                        SettingsToggleRow(
+                            title = "Genre Mixes Shelves",
+                            subtitle = "Mixes for your selected genres and vibes",
+                            checked = feedPreferences.showGenreMixesShelf,
+                            onCheckedChange = onShowGenreMixesChange
+                        )
+                        SettingsToggleRow(
+                            title = "Recently Played Shelf",
+                            subtitle = "Show recent listening history on Home",
+                            checked = feedPreferences.showRecentlyPlayedShelf,
+                            onCheckedChange = onShowRecentlyPlayedChange
+                        )
+                        SettingsToggleRow(
+                            title = "Artists Shelf",
+                            subtitle = "Show artists carousel on Home",
+                            checked = feedPreferences.showArtistsShelf,
+                            onCheckedChange = onShowArtistsChange
+                        )
+                    }
+                }
+            }
+        }
+
+        // 8. About
+        if (showSection(SettingsCategory.ABOUT)) {
+            item(key = "sec_about") {
+                SettingsSectionBlock(title = "About") {
+                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onReplayOnboarding)
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Replay Onboarding",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "Revisit theme, language, folder, and audio setup",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            Text(
+                                text = "Launch",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.accent
+                            )
                         }
                     }
                 }

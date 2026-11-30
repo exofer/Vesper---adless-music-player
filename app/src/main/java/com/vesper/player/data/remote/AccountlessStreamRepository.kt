@@ -16,6 +16,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.AudioStream
@@ -47,15 +48,59 @@ class AccountlessStreamRepository @Inject constructor(
     @Volatile
     private var initialized = false
 
+    @Volatile
+    private var activeLanguageCode: String = "en"
+
+    @Volatile
+    private var activeCountryCode: String = "US"
+
     fun ensureInit() {
         if (!initialized) {
             synchronized(this) {
                 if (!initialized) {
-                    NewPipe.init(downloader, Localization("en", "US"))
+                    NewPipe.init(
+                        downloader,
+                        Localization(activeLanguageCode, activeCountryCode),
+                        ContentCountry(activeCountryCode)
+                    )
                     initialized = true
                 }
             }
         }
+    }
+
+    fun configureRegion(languages: Set<String>, contentCountryCode: String) {
+        val langCode = mapLanguageToIso(languages.firstOrNull() ?: "English")
+        val resolvedCountry = if (contentCountryCode == "AUTO" || contentCountryCode == "GLOBAL") {
+            java.util.Locale.getDefault().country.takeIf { it.length == 2 } ?: "US"
+        } else {
+            contentCountryCode
+        }
+        activeLanguageCode = langCode
+        activeCountryCode = resolvedCountry
+        synchronized(this) {
+            val localization = Localization(langCode, resolvedCountry)
+            val country = ContentCountry(resolvedCountry)
+            if (!initialized) {
+                NewPipe.init(downloader, localization, country)
+                initialized = true
+            } else {
+                NewPipe.setPreferredLocalization(localization)
+                NewPipe.setPreferredContentCountry(country)
+            }
+        }
+    }
+
+    private fun mapLanguageToIso(language: String): String = when (language.lowercase()) {
+        "hindi" -> "hi"
+        "punjabi" -> "pa"
+        "tamil" -> "ta"
+        "telugu" -> "te"
+        "spanish" -> "es"
+        "korean" -> "ko"
+        "japanese" -> "ja"
+        "french" -> "fr"
+        else -> "en"
     }
 
     suspend fun searchTracks(

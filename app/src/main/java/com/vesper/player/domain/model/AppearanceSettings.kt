@@ -55,9 +55,11 @@ data class AppearanceSettings(
 enum class SettingsCategory(val label: String) {
     ALL("All"),
     APPEARANCE("Appearance"),
+    HOME_FEED("Home Feed & Taste"),
     AUDIO_DSP("Audio & DSP"),
     PLAYBACK("Playback"),
     STORAGE("Storage"),
     LYRICS_GESTURES("Lyrics & Gestures"),
-    ACCOUNTS_BACKUP("Accounts & Backup")
+    ACCOUNTS_BACKUP("Accounts & Backup"),
+    ABOUT("About")
 }
