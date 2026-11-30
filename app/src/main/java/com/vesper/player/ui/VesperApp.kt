@@ -26,9 +26,11 @@ import com.vesper.player.ui.components.VesperFloatingNavBar
 import com.vesper.player.ui.components.VesperMiniPlayer
 import com.vesper.player.ui.screens.ArtistDetailModal
 import com.vesper.player.ui.screens.ConnectionsSheet
+import com.vesper.player.ui.screens.FullScreenLyricsSheet
 import com.vesper.player.ui.screens.HomeScreen
 import com.vesper.player.ui.screens.LibraryScreen
 import com.vesper.player.ui.screens.NowPlayingSheet
+import com.vesper.player.ui.screens.ParametricEqSheet
 import com.vesper.player.ui.screens.SearchScreen
 import com.vesper.player.ui.screens.SettingsScreen
 import com.vesper.player.ui.theme.VesperMotion
@@ -55,10 +57,8 @@ fun VesperApp(
 
     VesperTheme(appearance = uiState.appearance) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Breathing 3-color radial mesh backdrop derived from active track
             AmbientBackdrop(activeTrack = uiState.currentTrack)
 
-            // Strictly 4 Primary Navigation Tabs
             when (uiState.selectedTab) {
                 VesperTab.HOME -> HomeScreen(
                     uiState = uiState,
@@ -81,8 +81,11 @@ fun VesperApp(
 
                 VesperTab.LIBRARY -> LibraryScreen(
                     allTracks = uiState.allTracks,
+                    musicFolders = uiState.musicFolders,
+                    isScanningFolder = uiState.isScanningFolder,
                     currentTrackId = uiState.currentTrack?.id,
                     listState = libraryListState,
+                    onAddMusicFolder = viewModel::addMusicFolder,
                     onPlayTrack = viewModel::playTrack,
                     onToggleFavorite = viewModel::toggleFavorite
                 )
@@ -90,6 +93,11 @@ fun VesperApp(
                 VesperTab.SETTINGS -> SettingsScreen(
                     selectedCategory = uiState.selectedSettingsCategory,
                     appearance = uiState.appearance,
+                    dsp = uiState.dsp,
+                    behavior = uiState.behavior,
+                    sleepTimerOption = uiState.sleepTimerOption,
+                    sleepTimerRemainingMinutes = uiState.sleepTimerRemainingMinutes,
+                    musicFolders = uiState.musicFolders,
                     listState = settingsListState,
                     onSelectCategory = viewModel::selectSettingsCategory,
                     onSelectThemePreset = viewModel::setThemePreset,
@@ -100,6 +108,23 @@ fun VesperApp(
                     onArtworkRadiusChange = viewModel::setArtworkCornerRadiusDp,
                     onReduceMotionChange = viewModel::setReduceMotion,
                     onPureOledChange = viewModel::setPureOledBlack,
+                    onDirectFloatPcmChange = viewModel::setDirectFloatPcm,
+                    onGaplessChange = viewModel::setGaplessPlayback,
+                    onCrossfadeChange = viewModel::setCrossfadeSeconds,
+                    onReplayGainChange = viewModel::setReplayGainMode,
+                    onCrossfeedChange = viewModel::setHeadphoneCrossfeed,
+                    onSoftLimiterChange = viewModel::setSoftLimiterEnabled,
+                    onOpenEqSheet = { viewModel.setEqSheetOpen(true) },
+                    onSelectSleepTimer = viewModel::setSleepTimer,
+                    onAutoplayChange = viewModel::setAutoplayQueue,
+                    onAudioFocusChange = viewModel::setAudioFocusBehavior,
+                    onRescanFolders = viewModel::rescanAllFolders,
+                    onCacheLimitChange = viewModel::setOfflineCacheLimitGb,
+                    onWifiOnlyChange = viewModel::setWifiOnlyDownloads,
+                    onSwipeToSkipChange = viewModel::setSwipeArtworkToSkip,
+                    onDoubleTapFavChange = viewModel::setDoubleTapArtworkToFavorite,
+                    onBlurLyricsChange = viewModel::setBlurInactiveLyricsLines,
+                    onLyricsTextSizeChange = viewModel::setLyricsTextSize,
                     onOpenConnections = { viewModel.setConnectionsSheetOpen(true) }
                 )
             }
@@ -131,8 +156,9 @@ fun VesperApp(
                 )
             }
 
-            // Full-Screen Now Playing Sheet Overlay
             val reduceMotion = uiState.appearance.reduceMotion
+
+            // Full-Screen Now Playing Sheet Overlay
             AnimatedVisibility(
                 visible = uiState.isNowPlayingExpanded && uiState.currentTrack != null,
                 enter = if (reduceMotion) fadeIn(snap()) else slideInVertically(
@@ -152,6 +178,8 @@ fun VesperApp(
                         positionMs = uiState.playbackPositionMs,
                         isFocusMode = uiState.isFocusMode,
                         sleepTimerMinutes = uiState.sleepTimerRemainingMinutes,
+                        swipeArtworkToSkip = uiState.behavior.swipeArtworkToSkip,
+                        doubleTapArtworkToFavorite = uiState.behavior.doubleTapArtworkToFavorite,
                         onDismiss = { viewModel.setNowPlayingExpanded(false) },
                         onToggleFocusMode = viewModel::toggleFocusMode,
                         onTogglePlayPause = viewModel::togglePlayPause,
@@ -159,9 +187,51 @@ fun VesperApp(
                         onSkipPrevious = viewModel::skipPrevious,
                         onSeekTo = viewModel::seekTo,
                         onToggleFavorite = { viewModel.toggleFavorite(track.id) },
+                        onOpenFullScreenLyrics = { viewModel.setFullScreenLyricsOpen(true) },
+                        onOpenEq = { viewModel.setEqSheetOpen(true) },
                         onSelectQueueTrack = viewModel::playTrack
                     )
                 }
+            }
+
+            // Full-Screen Spotify-Style Lyrics Overlay
+            AnimatedVisibility(
+                visible = uiState.isFullScreenLyricsOpen && uiState.currentTrack != null,
+                enter = if (reduceMotion) fadeIn(snap()) else slideInVertically(
+                    animationSpec = VesperMotion.sheetTween(),
+                    initialOffsetY = { it }
+                ) + fadeIn(animationSpec = VesperMotion.sheetTween()),
+                exit = if (reduceMotion) fadeOut(snap()) else slideOutVertically(
+                    animationSpec = VesperMotion.sheetTween(),
+                    targetOffsetY = { it }
+                ) + fadeOut(animationSpec = VesperMotion.sheetTween())
+            ) {
+                uiState.currentTrack?.let { track ->
+                    FullScreenLyricsSheet(
+                        track = track,
+                        isPlaying = uiState.isPlaying,
+                        positionMs = uiState.playbackPositionMs,
+                        lyricsTextSize = uiState.behavior.lyricsTextSize,
+                        blurInactiveLines = uiState.behavior.blurInactiveLyricsLines,
+                        onDismiss = { viewModel.setFullScreenLyricsOpen(false) },
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSeekTo = viewModel::seekTo
+                    )
+                }
+            }
+
+            // 10-Band Parametric EQ Modal Sheet
+            if (uiState.isEqSheetOpen) {
+                ParametricEqSheet(
+                    dsp = uiState.dsp,
+                    onDismiss = { viewModel.setEqSheetOpen(false) },
+                    onEqEnabledChange = viewModel::setEqEnabled,
+                    onPreampChange = viewModel::setPreampDb,
+                    onSelectPreset = viewModel::selectEqPreset,
+                    onBandGainChange = viewModel::setEqBandGain,
+                    onCrossfeedChange = viewModel::setHeadphoneCrossfeed,
+                    onSoftLimiterChange = viewModel::setSoftLimiterEnabled
+                )
             }
 
             // Artist Detail Modal Sheet

@@ -1,5 +1,8 @@
 package com.vesper.player.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -39,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
+import com.vesper.player.data.local.FolderEntity
 import com.vesper.player.domain.model.Artist
 import com.vesper.player.domain.model.AudioSourceType
 import com.vesper.player.domain.model.Track
@@ -192,7 +197,7 @@ fun SearchScreen(
                             color = tokens.textPrimary
                         )
                         Text(
-                            text = "Spotify, YouTube Music, or SoundCloud link",
+                            text = "Spotify, YouTube Music, or SoundCloud link (Milestone 3)",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.textSecondary
                         )
@@ -216,8 +221,11 @@ fun SearchScreen(
 @Composable
 fun LibraryScreen(
     allTracks: List<Track>,
+    musicFolders: List<FolderEntity>,
+    isScanningFolder: Boolean,
     currentTrackId: String?,
     listState: LazyListState,
+    onAddMusicFolder: (Uri) -> Unit,
     onPlayTrack: (Track) -> Unit,
     onToggleFavorite: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -225,6 +233,14 @@ fun LibraryScreen(
     val tokens = LocalVesperTokens.current
     val segments = listOf("Tracks", "Artists", "Albums", "Playlists", "Folders")
     var selectedSegment by remember { mutableStateOf("Tracks") }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            onAddMusicFolder(uri)
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -249,7 +265,7 @@ fun LibraryScreen(
                 )
                 VesperGlassSurface(shape = RoundedCornerShape(50)) {
                     Text(
-                        text = "Offline: 0 MB",
+                        text = "${musicFolders.size} folders",
                         style = MaterialTheme.typography.labelMedium.tabular(),
                         color = tokens.textSecondary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -279,6 +295,9 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = VesperSpacing.lg)
+                    .clickable(enabled = !isScanningFolder) {
+                        folderPickerLauncher.launch(null)
+                    }
             ) {
                 Row(
                     modifier = Modifier
@@ -287,20 +306,28 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(VesperSpacing.md)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        tint = tokens.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (isScanningFolder) {
+                        CircularProgressIndicator(
+                            color = tokens.accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = tokens.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     Column {
                         Text(
-                            text = "Add Local Folder",
+                            text = if (isScanningFolder) "Scanning folder..." else "Add Local Folder",
                             style = MaterialTheme.typography.titleMedium,
                             color = tokens.textPrimary
                         )
                         Text(
-                            text = "Storage Access Framework scanner connects in Milestone 2",
+                            text = "Select FLAC, WAV, ALAC, OPUS, or MP3 directories",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.textSecondary
                         )
@@ -309,14 +336,44 @@ fun LibraryScreen(
             }
         }
 
-        items(allTracks, key = { "lib_tab_${it.id}" }) { track ->
-            TrackRowItem(
-                track = track,
-                isActive = track.id == currentTrackId,
-                onClick = { onPlayTrack(track) },
-                onToggleFavorite = { onToggleFavorite(track.id) },
-                modifier = Modifier.padding(horizontal = VesperSpacing.lg)
-            )
+        if (selectedSegment == "Folders") {
+            items(musicFolders, key = { it.treeUri }) { folder ->
+                VesperGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = VesperSpacing.lg)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = VesperSpacing.lg, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = folder.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = "${folder.trackCount} tracks",
+                            style = MaterialTheme.typography.labelMedium.tabular(),
+                            color = tokens.accent
+                        )
+                    }
+                }
+            }
+        } else {
+            items(allTracks, key = { "lib_tab_${it.id}" }) { track ->
+                TrackRowItem(
+                    track = track,
+                    isActive = track.id == currentTrackId,
+                    onClick = { onPlayTrack(track) },
+                    onToggleFavorite = { onToggleFavorite(track.id) },
+                    modifier = Modifier.padding(horizontal = VesperSpacing.lg)
+                )
+            }
         }
     }
 }

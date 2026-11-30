@@ -6,7 +6,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -58,6 +57,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,10 +71,6 @@ import com.vesper.player.ui.theme.VesperMotion
 import com.vesper.player.ui.theme.VesperSpacing
 import com.vesper.player.ui.theme.tabular
 
-private enum class NowPlayingDrawer {
-    NONE, LYRICS, QUEUE, EQ
-}
-
 @Composable
 fun NowPlayingSheet(
     track: Track,
@@ -83,6 +79,8 @@ fun NowPlayingSheet(
     positionMs: Long,
     isFocusMode: Boolean,
     sleepTimerMinutes: Int?,
+    swipeArtworkToSkip: Boolean,
+    doubleTapArtworkToFavorite: Boolean,
     onDismiss: () -> Unit,
     onToggleFocusMode: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -90,12 +88,14 @@ fun NowPlayingSheet(
     onSkipPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onToggleFavorite: () -> Unit,
+    onOpenFullScreenLyrics: () -> Unit,
+    onOpenEq: () -> Unit,
     onSelectQueueTrack: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalVesperTokens.current
     val appearance = LocalAppearanceSettings.current
-    var activeDrawer by remember { mutableStateOf(NowPlayingDrawer.NONE) }
+    var showQueueSheet by remember { mutableStateOf(false) }
 
     val chromeAlpha by animateFloatAsState(
         targetValue = if (isFocusMode) 0f else 1f,
@@ -139,9 +139,9 @@ fun NowPlayingSheet(
                 if (sleepTimerMinutes != null && !isFocusMode) {
                     VesperGlassSurface(shape = RoundedCornerShape(50)) {
                         Text(
-                            text = "${sleepTimerMinutes}m sleep",
+                            text = if (sleepTimerMinutes < 0) "End of track" else "${sleepTimerMinutes}m sleep",
                             style = MaterialTheme.typography.labelMedium.tabular(),
-                            color = tokens.textSecondary,
+                            color = tokens.accent,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
@@ -179,7 +179,7 @@ fun NowPlayingSheet(
                 }
             }
 
-            // Center Artwork with color-matched ambient glow
+            // Center Artwork with color-matched ambient glow + optional gestures
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -187,6 +187,34 @@ fun NowPlayingSheet(
                     .padding(vertical = VesperSpacing.lg),
                 contentAlignment = Alignment.Center
             ) {
+                val gestureModifier = Modifier
+                    .then(
+                        if (doubleTapArtworkToFavorite) {
+                            Modifier.pointerInput(track.id) {
+                                detectTapGestures(onDoubleTap = { onToggleFavorite() })
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .then(
+                        if (swipeArtworkToSkip) {
+                            Modifier.pointerInput(track.id) {
+                                var totalDrag = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { totalDrag = 0f },
+                                    onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                                    onDragEnd = {
+                                        if (totalDrag < -90f) onSkipNext()
+                                        else if (totalDrag > 90f) onSkipPrevious()
+                                    }
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+
                 TrackArtwork(
                     track = track,
                     modifier = Modifier
@@ -198,6 +226,7 @@ fun NowPlayingSheet(
                             ambientColor = glowColor,
                             spotColor = glowColor
                         )
+                        .then(gestureModifier)
                 )
             }
 
@@ -206,7 +235,6 @@ fun NowPlayingSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)
             ) {
-                // Metadata row (hidden in Focus Mode, leaving only centered artwork, waveform, lyrics)
                 AnimatedVisibility(
                     visible = !isFocusMode,
                     enter = fadeIn(),
@@ -260,7 +288,7 @@ fun NowPlayingSheet(
                     }
                 }
 
-                // Focus Mode inline synced lyric preview
+                // Focus Mode inline synced lyric preview (tap to open Full-Screen Lyrics)
                 if (isFocusMode) {
                     val activeLine = track.syncedLyrics
                         .lastOrNull { it.timestampMs <= positionMs }
@@ -268,14 +296,17 @@ fun NowPlayingSheet(
                         ?: "${track.title} — ${track.artist}"
                     Text(
                         text = activeLine,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textSecondary,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = tokens.textPrimary,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenFullScreenLyrics)
+                            .padding(vertical = 4.dp)
                     )
                 }
 
-                // Scrubbable Waveform Progress Bar + Tabular Timestamps
                 WaveformScrubber(
                     peaks = track.waveformPeaks,
                     positionMs = positionMs,
@@ -283,7 +314,6 @@ fun NowPlayingSheet(
                     onSeekTo = onSeekTo
                 )
 
-                // Tactile Transport Controls + Bottom Drawer Triggers
                 AnimatedVisibility(
                     visible = !isFocusMode,
                     enter = fadeIn(),
@@ -344,7 +374,6 @@ fun NowPlayingSheet(
                             }
                         }
 
-                        // Subtle Bottom Triggers: Lyrics, Queue, EQ
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -353,17 +382,17 @@ fun NowPlayingSheet(
                             DrawerTriggerButton(
                                 icon = Icons.Rounded.Lyrics,
                                 label = "Lyrics",
-                                onClick = { activeDrawer = NowPlayingDrawer.LYRICS }
+                                onClick = onOpenFullScreenLyrics
                             )
                             DrawerTriggerButton(
                                 icon = Icons.Rounded.QueueMusic,
                                 label = "Queue",
-                                onClick = { activeDrawer = NowPlayingDrawer.QUEUE }
+                                onClick = { showQueueSheet = true }
                             )
                             DrawerTriggerButton(
                                 icon = Icons.Rounded.Equalizer,
                                 label = "10-Band EQ",
-                                onClick = { activeDrawer = NowPlayingDrawer.EQ }
+                                onClick = onOpenEq
                             )
                         }
                     }
@@ -372,29 +401,20 @@ fun NowPlayingSheet(
         }
     }
 
-    if (activeDrawer != NowPlayingDrawer.NONE) {
+    if (showQueueSheet) {
         ModalBottomSheet(
-            onDismissRequest = { activeDrawer = NowPlayingDrawer.NONE },
+            onDismissRequest = { showQueueSheet = false },
             containerColor = tokens.glassElevatedTint,
             contentColor = tokens.textPrimary
         ) {
-            when (activeDrawer) {
-                NowPlayingDrawer.LYRICS -> LyricsDrawerContent(
-                    track = track,
-                    positionMs = positionMs,
-                    onSeekTo = onSeekTo
-                )
-                NowPlayingDrawer.QUEUE -> QueueDrawerContent(
-                    tracks = queueTracks,
-                    currentTrackId = track.id,
-                    onSelectTrack = {
-                        onSelectQueueTrack(it)
-                        activeDrawer = NowPlayingDrawer.NONE
-                    }
-                )
-                NowPlayingDrawer.EQ -> EqPreviewDrawerContent()
-                NowPlayingDrawer.NONE -> Unit
-            }
+            QueueDrawerContent(
+                tracks = queueTracks,
+                currentTrackId = track.id,
+                onSelectTrack = {
+                    onSelectQueueTrack(it)
+                    showQueueSheet = false
+                }
+            )
         }
     }
 }
@@ -479,7 +499,7 @@ private fun WaveformScrubber(
 
 @Composable
 private fun DrawerTriggerButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit
 ) {
@@ -508,50 +528,6 @@ private fun DrawerTriggerButton(
 }
 
 @Composable
-private fun LyricsDrawerContent(
-    track: Track,
-    positionMs: Long,
-    onSeekTo: (Long) -> Unit
-) {
-    val tokens = LocalVesperTokens.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = VesperSpacing.xl, vertical = VesperSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)
-    ) {
-        Text(
-            text = "Synced Lyrics",
-            style = MaterialTheme.typography.titleLarge,
-            color = tokens.textPrimary
-        )
-        if (track.syncedLyrics.isEmpty()) {
-            Text(
-                text = "No local lyrics cached for this track. LRCLIB lookup is wired in Milestone 3.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.textSecondary,
-                modifier = Modifier.padding(bottom = VesperSpacing.xl)
-            )
-        } else {
-            track.syncedLyrics.forEach { line ->
-                val isCurrent = line == track.syncedLyrics.lastOrNull { it.timestampMs <= positionMs }
-                Text(
-                    text = line.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (isCurrent) tokens.textPrimary else tokens.textTertiary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onSeekTo(line.timestampMs) }
-                        .padding(vertical = VesperSpacing.sm)
-                )
-            }
-            Spacer(modifier = Modifier.height(VesperSpacing.lg))
-        }
-    }
-}
-
-@Composable
 private fun QueueDrawerContent(
     tracks: List<Track>,
     currentTrackId: String,
@@ -569,7 +545,7 @@ private fun QueueDrawerContent(
             style = MaterialTheme.typography.titleLarge,
             color = tokens.textPrimary
         )
-        tracks.take(6).forEach { item ->
+        tracks.take(8).forEach { item ->
             val isCurrent = item.id == currentTrackId
             Row(
                 modifier = Modifier
@@ -600,62 +576,6 @@ private fun QueueDrawerContent(
                     style = MaterialTheme.typography.labelMedium.tabular(),
                     color = tokens.textTertiary
                 )
-            }
-        }
-        Spacer(modifier = Modifier.height(VesperSpacing.lg))
-    }
-}
-
-@Composable
-private fun EqPreviewDrawerContent() {
-    val tokens = LocalVesperTokens.current
-    val bands = listOf("31Hz", "62Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2kHz", "4kHz", "8kHz", "16kHz")
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = VesperSpacing.xl, vertical = VesperSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)
-    ) {
-        Text(
-            text = "10-Band Parametric EQ",
-            style = MaterialTheme.typography.titleLarge,
-            color = tokens.textPrimary
-        )
-        Text(
-            text = "Flat reference curve (0.0 dB). Real-time Media3 AudioProcessor DSP attaches in Milestone 2.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = tokens.textSecondary
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = VesperSpacing.md),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            bands.forEach { freq ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(4.dp)
-                            .height(72.dp)
-                            .background(tokens.textPrimary.copy(alpha = 0.14f), RoundedCornerShape(2.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .background(tokens.accent, CircleShape)
-                        )
-                    }
-                    Text(
-                        text = freq,
-                        style = MaterialTheme.typography.labelSmall.tabular(),
-                        color = tokens.textTertiary
-                    )
-                }
             }
         }
         Spacer(modifier = Modifier.height(VesperSpacing.lg))

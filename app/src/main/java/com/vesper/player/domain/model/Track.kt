@@ -22,6 +22,7 @@ data class Track(
     val album: String,
     val durationMs: Long,
     val artworkUrl: String?,
+    val mediaUri: String? = null,
     val codec: String,
     val sampleRateHz: Int? = null,
     val bitDepth: Int? = null,
@@ -31,6 +32,7 @@ data class Track(
     val isLossless: Boolean,
     val isFavorite: Boolean = false,
     val lastPlayedEpochMs: Long? = null,
+    val playCount: Int = 0,
     val paletteSeedColors: List<Long> = emptyList(),
     val waveformPeaks: List<Float> = emptyList(),
     val syncedLyrics: List<LyricLine> = emptyList()

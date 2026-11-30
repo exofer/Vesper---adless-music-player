@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,20 +31,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.vesper.player.data.local.FolderEntity
 import com.vesper.player.domain.model.AppearanceSettings
+import com.vesper.player.domain.model.AudioDspSettings
+import com.vesper.player.domain.model.AudioFocusBehavior
+import com.vesper.player.domain.model.LyricsTextSize
+import com.vesper.player.domain.model.PlaybackAndBehaviorSettings
+import com.vesper.player.domain.model.ReplayGainMode
 import com.vesper.player.domain.model.SettingsCategory
+import com.vesper.player.domain.model.SleepTimerOption
 import com.vesper.player.domain.model.ThemePreset
+import com.vesper.player.ui.components.VesperGlassSurface
 import com.vesper.player.ui.theme.LocalVesperTokens
 import com.vesper.player.ui.theme.VesperSpacing
 import com.vesper.player.ui.theme.tabular
 import com.vesper.player.ui.theme.tokensForPreset
-import com.vesper.player.ui.components.VesperGlassSurface
 import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
     selectedCategory: SettingsCategory,
     appearance: AppearanceSettings,
+    dsp: AudioDspSettings,
+    behavior: PlaybackAndBehaviorSettings,
+    sleepTimerOption: SleepTimerOption,
+    sleepTimerRemainingMinutes: Int?,
+    musicFolders: List<FolderEntity>,
     listState: LazyListState,
     onSelectCategory: (SettingsCategory) -> Unit,
     onSelectThemePreset: (ThemePreset) -> Unit,
@@ -57,6 +67,23 @@ fun SettingsScreen(
     onArtworkRadiusChange: (Float) -> Unit,
     onReduceMotionChange: (Boolean) -> Unit,
     onPureOledChange: (Boolean) -> Unit,
+    onDirectFloatPcmChange: (Boolean) -> Unit,
+    onGaplessChange: (Boolean) -> Unit,
+    onCrossfadeChange: (Float) -> Unit,
+    onReplayGainChange: (ReplayGainMode) -> Unit,
+    onCrossfeedChange: (Boolean) -> Unit,
+    onSoftLimiterChange: (Boolean) -> Unit,
+    onOpenEqSheet: () -> Unit,
+    onSelectSleepTimer: (SleepTimerOption) -> Unit,
+    onAutoplayChange: (Boolean) -> Unit,
+    onAudioFocusChange: (AudioFocusBehavior) -> Unit,
+    onRescanFolders: () -> Unit,
+    onCacheLimitChange: (Int) -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit,
+    onSwipeToSkipChange: (Boolean) -> Unit,
+    onDoubleTapFavChange: (Boolean) -> Unit,
+    onBlurLyricsChange: (Boolean) -> Unit,
+    onLyricsTextSizeChange: (LyricsTextSize) -> Unit,
     onOpenConnections: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -97,21 +124,18 @@ fun SettingsScreen(
             }
         }
 
-        // 1. Appearance & Liquid Glass (Live DataStore-persisted)
+        // 1. Appearance & Liquid Glass
         if (showSection(SettingsCategory.APPEARANCE)) {
             item(key = "sec_appearance") {
                 SettingsSectionBlock(title = "Appearance & Liquid Glass") {
                     Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)) {
-                        // Calm Theme Presets
                         Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
                             Text(
                                 text = "Theme Preset",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = tokens.textPrimary
                             )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)
-                            ) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
                                 items(ThemePreset.entries, key = { it.name }) { preset ->
                                     ThemePresetChip(
                                         preset = preset,
@@ -122,7 +146,7 @@ fun SettingsScreen(
                             }
                         }
 
-                        AppearanceSliderRow(
+                        SettingsSliderRow(
                             label = "Glass Blur Intensity",
                             valueText = "${appearance.blurIntensityDp.roundToInt()} dp",
                             value = appearance.blurIntensityDp,
@@ -130,7 +154,7 @@ fun SettingsScreen(
                             onValueChange = onBlurChange
                         )
 
-                        AppearanceSliderRow(
+                        SettingsSliderRow(
                             label = "Surface Tint Opacity",
                             valueText = "${(appearance.surfaceTintOpacity * 100).roundToInt()}%",
                             value = appearance.surfaceTintOpacity,
@@ -138,7 +162,7 @@ fun SettingsScreen(
                             onValueChange = onTintOpacityChange
                         )
 
-                        AppearanceSliderRow(
+                        SettingsSliderRow(
                             label = "Etched Grain Texture",
                             valueText = "${(appearance.grainOpacity * 100).roundToInt()}%",
                             value = appearance.grainOpacity,
@@ -146,7 +170,7 @@ fun SettingsScreen(
                             onValueChange = onGrainOpacityChange
                         )
 
-                        AppearanceSliderRow(
+                        SettingsSliderRow(
                             label = "Specular Rim Brightness",
                             valueText = "${(appearance.specularRimBrightness * 100).roundToInt()}%",
                             value = appearance.specularRimBrightness,
@@ -154,7 +178,7 @@ fun SettingsScreen(
                             onValueChange = onSpecularBrightnessChange
                         )
 
-                        AppearanceSliderRow(
+                        SettingsSliderRow(
                             label = "Artwork Corner Radius",
                             valueText = "${appearance.artworkCornerRadiusDp.roundToInt()} dp",
                             value = appearance.artworkCornerRadiusDp,
@@ -180,31 +204,154 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Audio & DSP
+        // 2. Audio & DSP (Live Media3 AudioProcessor)
         if (showSection(SettingsCategory.AUDIO_DSP)) {
             item(key = "sec_audio_dsp") {
                 SettingsSectionBlock(title = "Audio & DSP") {
-                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
-                        SettingsInfoRow("Output Mode", "Direct / Float PCM")
-                        SettingsInfoRow("Gapless Playback", "Enabled")
-                        SettingsInfoRow("Crossfade Duration", "0s (Gapless)")
-                        SettingsInfoRow("ReplayGain", "Album")
-                        SettingsInfoRow("Headphone Crossfeed", "Off")
-                        SettingsInfoRow("Anti-Clipping Soft Limiter", "Enabled")
-                        SettingsInfoRow("10-Band Parametric Equalizer", "Flat • Ready in Milestone 2")
+                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)) {
+                        SettingsToggleRow(
+                            title = "Direct / Float PCM",
+                            subtitle = "32-bit floating-point AudioSink pipeline",
+                            checked = dsp.directFloatPcm,
+                            onCheckedChange = onDirectFloatPcmChange
+                        )
+
+                        SettingsToggleRow(
+                            title = "Gapless Playback",
+                            subtitle = "Seamless sample-accurate track transitions",
+                            checked = dsp.gaplessPlayback,
+                            onCheckedChange = onGaplessChange
+                        )
+
+                        SettingsSliderRow(
+                            label = "Crossfade Duration",
+                            valueText = if (dsp.crossfadeSeconds < 0.5f) "Off" else "${dsp.crossfadeSeconds.roundToInt()}s",
+                            value = dsp.crossfadeSeconds,
+                            valueRange = 0f..12f,
+                            onValueChange = onCrossfadeChange
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                            Text(
+                                text = "ReplayGain",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                                items(ReplayGainMode.entries, key = { it.name }) { mode ->
+                                    FilterPill(
+                                        label = mode.label,
+                                        selected = dsp.replayGainMode == mode,
+                                        onClick = { onReplayGainChange(mode) }
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsToggleRow(
+                            title = "Headphone Crossfeed",
+                            subtitle = "Subtle stereo-to-binaural blend for reduced ear fatigue",
+                            checked = dsp.headphoneCrossfeed,
+                            onCheckedChange = onCrossfeedChange
+                        )
+
+                        SettingsToggleRow(
+                            title = "Anti-Clipping Soft Limiter",
+                            subtitle = "Smooth tanh saturation above 0.90 FS",
+                            checked = dsp.softLimiterEnabled,
+                            onCheckedChange = onSoftLimiterChange
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenEqSheet)
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "10-Band Parametric Equalizer",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "${dsp.eqPreset.label} • Preamp %+.1f dB".format(dsp.preampDb),
+                                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            Text(
+                                text = "Open EQ",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.accent
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // 3. Playback
+        // 3. Playback & Sleep Timer
         if (showSection(SettingsCategory.PLAYBACK)) {
             item(key = "sec_playback") {
                 SettingsSectionBlock(title = "Playback & Sleep Timer") {
-                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
-                        SettingsInfoRow("Sleep Timer", "Off")
-                        SettingsInfoRow("Autoplay Queue", "Enabled")
-                        SettingsInfoRow("Audio Focus", "Duck on navigation prompts")
+                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Sleep Timer",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                if (sleepTimerRemainingMinutes != null) {
+                                    Text(
+                                        text = if (sleepTimerRemainingMinutes < 0) "End of track" else "${sleepTimerRemainingMinutes}m left",
+                                        style = MaterialTheme.typography.labelMedium.tabular(),
+                                        color = tokens.accent
+                                    )
+                                }
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                                items(SleepTimerOption.entries, key = { it.name }) { option ->
+                                    FilterPill(
+                                        label = option.label,
+                                        selected = sleepTimerOption == option,
+                                        onClick = { onSelectSleepTimer(option) }
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsToggleRow(
+                            title = "Autoplay Queue",
+                            subtitle = "Advance automatically to the next track",
+                            checked = behavior.autoplayQueue,
+                            onCheckedChange = onAutoplayChange
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                            Text(
+                                text = "Audio Focus",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                                items(AudioFocusBehavior.entries, key = { it.name }) { focus ->
+                                    FilterPill(
+                                        label = focus.label,
+                                        selected = behavior.audioFocusBehavior == focus,
+                                        onClick = { onAudioFocusChange(focus) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -214,10 +361,49 @@ fun SettingsScreen(
         if (showSection(SettingsCategory.STORAGE)) {
             item(key = "sec_storage") {
                 SettingsSectionBlock(title = "Library & Storage") {
-                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
-                        SettingsInfoRow("Music Folders", "0 local folders selected")
-                        SettingsInfoRow("Offline Cache Limit", "8 GB")
-                        SettingsInfoRow("Wi-Fi Only Downloads", "Enabled")
+                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onRescanFolders)
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Music Folders",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "${musicFolders.size} local folders tracked",
+                                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            Text(
+                                text = "Rescan",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.accent
+                            )
+                        }
+
+                        SettingsSliderRow(
+                            label = "Offline Cache Limit",
+                            valueText = "${behavior.offlineCacheLimitGb} GB",
+                            value = behavior.offlineCacheLimitGb.toFloat(),
+                            valueRange = 2f..32f,
+                            onValueChange = { onCacheLimitChange(it.roundToInt()) }
+                        )
+
+                        SettingsToggleRow(
+                            title = "Wi-Fi Only Downloads",
+                            subtitle = "Pause offline caching on metered cellular links",
+                            checked = behavior.wifiOnlyDownloads,
+                            onCheckedChange = onWifiOnlyChange
+                        )
                     }
                 }
             }
@@ -227,11 +413,44 @@ fun SettingsScreen(
         if (showSection(SettingsCategory.LYRICS_GESTURES)) {
             item(key = "sec_lyrics_gestures") {
                 SettingsSectionBlock(title = "Lyrics & Gestures") {
-                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
-                        SettingsInfoRow("Swipe Artwork to Skip", "Enabled")
-                        SettingsInfoRow("Double-Tap Artwork to Favorite", "Enabled")
-                        SettingsInfoRow("Blur Inactive Lyrics Lines", "Enabled")
-                        SettingsInfoRow("Lyrics Text Size", "Normal")
+                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)) {
+                        SettingsToggleRow(
+                            title = "Swipe Artwork to Skip",
+                            subtitle = "Horizontal swipe on Now Playing artwork",
+                            checked = behavior.swipeArtworkToSkip,
+                            onCheckedChange = onSwipeToSkipChange
+                        )
+
+                        SettingsToggleRow(
+                            title = "Double-Tap Artwork to Favorite",
+                            subtitle = "Quickly favorite the active track",
+                            checked = behavior.doubleTapArtworkToFavorite,
+                            onCheckedChange = onDoubleTapFavChange
+                        )
+
+                        SettingsToggleRow(
+                            title = "Blur Inactive Lyrics Lines",
+                            subtitle = "Soft focus blur on non-active lyric lines",
+                            checked = behavior.blurInactiveLyricsLines,
+                            onCheckedChange = onBlurLyricsChange
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                            Text(
+                                text = "Lyrics Text Size",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                                items(LyricsTextSize.entries, key = { it.name }) { size ->
+                                    FilterPill(
+                                        label = size.label,
+                                        selected = behavior.lyricsTextSize == size,
+                                        onClick = { onLyricsTextSizeChange(size) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -349,7 +568,7 @@ private fun ThemePresetChip(
 }
 
 @Composable
-private fun AppearanceSliderRow(
+private fun SettingsSliderRow(
     label: String,
     valueText: String,
     value: Float,
