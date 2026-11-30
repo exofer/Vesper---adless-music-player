@@ -1,13 +1,8 @@
 package com.vesper.player.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,16 +30,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,71 +46,31 @@ import com.vesper.player.ui.VesperTab
 import com.vesper.player.ui.theme.LocalAppearanceSettings
 import com.vesper.player.ui.theme.LocalVesperTokens
 import com.vesper.player.ui.theme.VesperMotion
-import com.vesper.player.ui.theme.VesperSpacing
-import kotlinx.coroutines.delay
 
 @Composable
 fun VesperFloatingNavBar(
     selectedTab: VesperTab,
-    isScrolling: Boolean,
     onSelectTab: (VesperTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tokens = LocalVesperTokens.current
     val appearance = LocalAppearanceSettings.current
 
-    var isExpanded by remember { mutableStateOf(false) }
-    var lastInteractionMs by remember { mutableLongStateOf(0L) }
-
-    // Collapse immediately when user scrolls content
-    LaunchedEffect(isScrolling) {
-        if (isScrolling && isExpanded) {
-            isExpanded = false
-        }
-    }
-
-    // Auto-collapse after 1.8s of inactivity
-    LaunchedEffect(isExpanded, lastInteractionMs) {
-        if (isExpanded) {
-            delay(1_800L)
-            isExpanded = false
-        }
-    }
-
-    val horizontalPadding by animateDpAsState(
-        targetValue = if (isExpanded) 18.dp else 14.dp,
-        animationSpec = if (appearance.reduceMotion) snap() else VesperMotion.navSpring(),
-        label = "navHorizontalPadding"
-    )
-
-    val itemSpacing by animateDpAsState(
-        targetValue = if (isExpanded) 12.dp else 8.dp,
-        animationSpec = if (appearance.reduceMotion) snap() else VesperMotion.navSpring(),
-        label = "navItemSpacing"
-    )
-
     VesperGlassSurface(
-        modifier = modifier.height(52.dp),
+        modifier = modifier.height(56.dp),
         shape = RoundedCornerShape(50),
         elevated = true
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = horizontalPadding),
+            modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(itemSpacing)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             VesperTab.entries.forEach { tab ->
-                val isSelected = tab == selectedTab
                 NavTabItem(
                     tab = tab,
-                    isSelected = isSelected,
-                    isExpanded = isExpanded,
+                    isSelected = tab == selectedTab,
                     reduceMotion = appearance.reduceMotion,
-                    onClick = {
-                        lastInteractionMs = System.currentTimeMillis()
-                        isExpanded = true
-                        onSelectTab(tab)
-                    }
+                    onClick = { onSelectTab(tab) }
                 )
             }
         }
@@ -129,7 +81,6 @@ fun VesperFloatingNavBar(
 private fun NavTabItem(
     tab: VesperTab,
     isSelected: Boolean,
-    isExpanded: Boolean,
     reduceMotion: Boolean,
     onClick: () -> Unit
 ) {
@@ -137,7 +88,7 @@ private fun NavTabItem(
     val interactionSource = remember { MutableInteractionSource() }
 
     val iconAlpha by animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0.62f,
+        targetValue = if (isSelected) 1f else 0.56f,
         animationSpec = if (reduceMotion) snap() else VesperMotion.navSpring(),
         label = "navIconAlpha"
     )
@@ -153,63 +104,44 @@ private fun NavTabItem(
 
     Box(
         modifier = Modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .width(72.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (isSelected) tokens.surfaceSubtle else Color.Transparent)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Tab,
                 onClick = onClick
             )
-            .semantics { contentDescription = tab.label }
-            .padding(horizontal = if (isExpanded) 10.dp else 10.dp),
+            .semantics { contentDescription = tab.label },
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentTint,
-                    modifier = Modifier
-                        .size(21.dp)
-                        .alpha(iconAlpha)
-                )
-
-                AnimatedVisibility(
-                    visible = isExpanded,
-                    enter = if (reduceMotion) fadeIn(snap()) else fadeIn() + expandHorizontally(
-                        animationSpec = VesperMotion.navSpring()
-                    ),
-                    exit = if (reduceMotion) fadeOut(snap()) else fadeOut() + shrinkHorizontally(
-                        animationSpec = VesperMotion.navSpring()
-                    )
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = contentTint,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(VesperSpacing.xs))
-
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentTint,
+                modifier = Modifier
+                    .size(20.dp)
+                    .alpha(iconAlpha)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = tab.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentTint.copy(alpha = if (isSelected) 1f else 0.7f),
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(2.dp))
             Box(
                 modifier = Modifier
                     .size(dotSize)
                     .background(
-                        color = if (isSelected) tokens.activeIndicator else tokens.textTertiary,
+                        color = if (isSelected) tokens.activeIndicator else Color.Transparent,
                         shape = CircleShape
                     )
             )

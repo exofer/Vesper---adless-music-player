@@ -80,11 +80,16 @@ fun VesperMiniPlayer(
             .fillMaxWidth()
             .pointerInput(track.id) {
                 var dragDelta = 0f
+                var triggered = false
                 detectVerticalDragGestures(
-                    onDragStart = { dragDelta = 0f },
+                    onDragStart = {
+                        dragDelta = 0f
+                        triggered = false
+                    },
                     onVerticalDrag = { _, dragAmount ->
                         dragDelta += dragAmount
-                        if (dragDelta < -32f) {
+                        if (!triggered && dragDelta < -32f) {
+                            triggered = true
                             onExpand()
                         }
                     }

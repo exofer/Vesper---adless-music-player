@@ -1,10 +1,7 @@
 package com.vesper.player.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,7 +48,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,12 +66,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vesper.player.domain.model.Track
 import com.vesper.player.ui.components.AmbientBackdrop
+import com.vesper.player.ui.components.LocalVesperHazeState
 import com.vesper.player.ui.components.TrackArtwork
 import com.vesper.player.ui.components.VesperGlassSurface
 import com.vesper.player.ui.theme.LocalAppearanceSettings
@@ -80,6 +83,10 @@ import com.vesper.player.ui.theme.LocalVesperTokens
 import com.vesper.player.ui.theme.VesperMotion
 import com.vesper.player.ui.theme.VesperSpacing
 import com.vesper.player.ui.theme.tabular
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlin.math.abs
+import kotlin.math.sin
 
 @Composable
 fun NowPlayingSheet(
@@ -122,6 +129,9 @@ fun NowPlayingSheet(
         label = "npPlayScale"
     )
 
+    val npHazeState = remember { HazeState() }
+
+    CompositionLocalProvider(LocalVesperHazeState provides npHazeState) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -137,7 +147,10 @@ fun NowPlayingSheet(
                 )
             }
     ) {
-        AmbientBackdrop(activeTrack = track)
+        AmbientBackdrop(
+            activeTrack = track,
+            modifier = Modifier.hazeSource(state = npHazeState)
+        )
 
         Column(
             modifier = Modifier
@@ -264,13 +277,11 @@ fun NowPlayingSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)
             ) {
-                AnimatedVisibility(
-                    visible = !isFocusMode,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = chromeAlpha },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -300,7 +311,8 @@ fun NowPlayingSheet(
                         }
 
                         IconButton(
-                            onClick = onToggleFavorite,
+                            onClick = { if (!isFocusMode) onToggleFavorite() },
+                            enabled = !isFocusMode,
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
@@ -315,25 +327,26 @@ fun NowPlayingSheet(
                             )
                         }
                     }
-                }
 
-                // Focus Mode inline synced lyric preview (tap to open Full-Screen Lyrics)
-                if (isFocusMode) {
-                    val activeLine = track.syncedLyrics
-                        .lastOrNull { it.timestampMs <= positionMs }
-                        ?.text
-                        ?: "${track.title} — ${track.artist}"
-                    Text(
-                        text = activeLine,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = tokens.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenFullScreenLyrics)
-                            .padding(vertical = 4.dp)
-                    )
+                    // Focus Mode inline synced lyric preview overlaid in the same slot (zero layout jump)
+                    if (isFocusMode) {
+                        val activeLine = track.syncedLyrics
+                            .lastOrNull { it.timestampMs <= positionMs }
+                            ?.text
+                            ?: "${track.title} — ${track.artist}"
+                        Text(
+                            text = activeLine,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = tokens.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenFullScreenLyrics)
+                                .padding(vertical = 4.dp)
+                        )
+                    }
                 }
 
                 WaveformScrubber(
@@ -352,19 +365,18 @@ fun NowPlayingSheet(
                     )
                 }
 
-                AnimatedVisibility(
-                    visible = !isFocusMode,
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                Column(
+                    modifier = Modifier.graphicsLayer { alpha = chromeAlpha },
+                    verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
-                                onClick = onSkipPrevious,
+                                onClick = { if (!isFocusMode) onSkipPrevious() },
+                                enabled = !isFocusMode,
                                 modifier = Modifier.size(56.dp)
                             ) {
                                 Icon(
@@ -382,6 +394,7 @@ fun NowPlayingSheet(
                                     .size(72.dp)
                                     .scale(playScale)
                                     .clickable(
+                                        enabled = !isFocusMode,
                                         interactionSource = playInteraction,
                                         indication = null,
                                         onClick = onTogglePlayPause
@@ -407,7 +420,8 @@ fun NowPlayingSheet(
                             }
 
                             IconButton(
-                                onClick = onSkipNext,
+                                onClick = { if (!isFocusMode) onSkipNext() },
+                                enabled = !isFocusMode,
                                 modifier = Modifier.size(56.dp)
                             ) {
                                 Icon(
@@ -427,23 +441,23 @@ fun NowPlayingSheet(
                             DrawerTriggerButton(
                                 icon = Icons.Rounded.Lyrics,
                                 label = "Lyrics",
-                                onClick = onOpenFullScreenLyrics
+                                onClick = { if (!isFocusMode) onOpenFullScreenLyrics() }
                             )
                             DrawerTriggerButton(
                                 icon = Icons.Rounded.QueueMusic,
                                 label = "Queue",
-                                onClick = { showQueueSheet = true }
+                                onClick = { if (!isFocusMode) showQueueSheet = true }
                             )
                             DrawerTriggerButton(
                                 icon = Icons.Rounded.Equalizer,
                                 label = "10-Band EQ",
-                                onClick = onOpenEq
+                                onClick = { if (!isFocusMode) onOpenEq() }
                             )
                         }
-                    }
                 }
             }
         }
+    }
     }
 
     if (showQueueSheet) {
@@ -474,8 +488,10 @@ private fun WaveformScrubber(
 ) {
     val tokens = LocalVesperTokens.current
     val appearance = LocalAppearanceSettings.current
+    val haptics = LocalHapticFeedback.current
     var isDragging by remember(trackId) { mutableStateOf(false) }
     var dragPositionMs by remember(trackId) { mutableLongStateOf(positionMs) }
+    var lastHapticBar by remember(trackId) { mutableIntStateOf(-1) }
     val latestDurationMs by rememberUpdatedState(durationMs)
 
     val dragLift by animateFloatAsState(
@@ -490,7 +506,18 @@ private fun WaveformScrubber(
     } else {
         0f
     }
-    val safePeaks = if (peaks.isEmpty()) List(48) { 0.45f } else peaks
+    val safePeaks = remember(trackId, peaks) {
+        if (peaks.isNotEmpty()) {
+            peaks
+        } else {
+            val seed = abs(trackId.hashCode() % 100)
+            List(56) { i ->
+                val a = abs(sin((i * 0.37f) + seed * 1.13f))
+                val b = abs(sin((i * 0.83f) + seed * 0.47f))
+                (0.22f + 0.72f * (a * 0.65f + b * 0.35f)).coerceIn(0.18f, 0.98f)
+            }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
         Canvas(
@@ -505,6 +532,8 @@ private fun WaveformScrubber(
                         val dur = latestDurationMs.coerceAtLeast(1L)
                         val startFrac = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
                         dragPositionMs = (startFrac * dur).toLong()
+                        lastHapticBar = (startFrac * safePeaks.size).toInt()
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -517,9 +546,15 @@ private fun WaveformScrubber(
                             val activeDur = latestDurationMs.coerceAtLeast(1L)
                             val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
                             dragPositionMs = (frac * activeDur).toLong()
+                            val barIdx = (frac * safePeaks.size).toInt()
+                            if (barIdx != lastHapticBar) {
+                                lastHapticBar = barIdx
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                         }
                         onSeekTo(dragPositionMs)
                         isDragging = false
+                        lastHapticBar = -1
                     }
                 }
         ) {

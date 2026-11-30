@@ -1,8 +1,6 @@
 package com.vesper.player.ui.components
 
-import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
-import android.graphics.Shader
 import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -12,19 +10,22 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vesper.player.ui.theme.LocalAppearanceSettings
 import com.vesper.player.ui.theme.LocalVesperTokens
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+
+val LocalVesperHazeState = staticCompositionLocalOf<HazeState?> { null }
 
 private const val GRAIN_AGSL_SHADER = """
     uniform float uAlpha;
@@ -50,7 +51,7 @@ fun VesperGlassSurface(
 ) {
     val tokens = LocalVesperTokens.current
     val appearance = LocalAppearanceSettings.current
-    val density = LocalDensity.current
+    val hazeState = LocalVesperHazeState.current
 
     val effectiveBlurDp = (blurOverrideDp?.value ?: appearance.blurIntensityDp).coerceIn(0f, 40f)
     val effectiveTintOpacity = (tintOpacityOverride ?: appearance.surfaceTintOpacity).coerceIn(0.15f, 0.95f)
@@ -64,17 +65,17 @@ fun VesperGlassSurface(
         )
     )
 
-    val blurRadiusPx = with(density) { effectiveBlurDp.dp.toPx() }
-    val backdropBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusPx > 0.5f) {
-        Modifier.graphicsLayer {
-            renderEffect = RenderEffect.createBlurEffect(
-                blurRadiusPx,
-                blurRadiusPx,
-                Shader.TileMode.CLAMP
-            ).asComposeRenderEffect()
-        }
+    val backdropModifier = if (hazeState != null && effectiveBlurDp > 0.5f) {
+        Modifier.hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = baseTint,
+                tint = HazeTint(baseTint.copy(alpha = effectiveTintOpacity)),
+                blurRadius = effectiveBlurDp.dp
+            )
+        )
     } else {
-        Modifier
+        Modifier.background(baseTint.copy(alpha = effectiveTintOpacity))
     }
 
     val grainBrush = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && appearance.grainOpacity > 0.001f) {
@@ -92,12 +93,11 @@ fun VesperGlassSurface(
         modifier = modifier
             .clip(shape)
     ) {
-        // Frosted backdrop layer (blurred on API 31+, clean translucent fallback on API 29-30)
+        // Real backdrop-sampling frosted glass layer via Haze (API 31+ RenderEffect, clean fallback below)
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .then(backdropBlurModifier)
-                .background(baseTint.copy(alpha = effectiveTintOpacity))
+                .then(backdropModifier)
         )
 
         // Subtle procedural AGSL micro-noise grain (API 33+)

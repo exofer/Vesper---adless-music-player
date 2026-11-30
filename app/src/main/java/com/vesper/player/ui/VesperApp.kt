@@ -15,15 +15,20 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vesper.player.ui.components.AmbientBackdrop
+import com.vesper.player.ui.components.LocalVesperHazeState
 import com.vesper.player.ui.components.VesperFloatingNavBar
 import com.vesper.player.ui.components.VesperMiniPlayer
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import com.vesper.player.ui.screens.ArtistDetailModal
 import com.vesper.player.ui.screens.ConnectionsSheet
 import com.vesper.player.ui.screens.FullScreenLyricsSheet
@@ -56,10 +61,17 @@ fun VesperApp(
     }
 
     VesperTheme(appearance = uiState.appearance) {
+        val hazeState = remember { HazeState() }
+        CompositionLocalProvider(LocalVesperHazeState provides hazeState) {
         Box(modifier = Modifier.fillMaxSize()) {
-            AmbientBackdrop(activeTrack = uiState.currentTrack)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = hazeState)
+            ) {
+                AmbientBackdrop(activeTrack = uiState.currentTrack)
 
-            when (uiState.selectedTab) {
+                when (uiState.selectedTab) {
                 VesperTab.HOME -> HomeScreen(
                     uiState = uiState,
                     listState = homeListState,
@@ -147,8 +159,9 @@ fun VesperApp(
                     onOpenConnections = { viewModel.setConnectionsSheetOpen(true) }
                 )
             }
+            }
 
-            // Floating Mini-Player Pill + Auto-Minimizing Icon-Only Floating Navbar
+            // Floating Mini-Player Pill + Fixed-Width Floating Navbar
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -172,7 +185,6 @@ fun VesperApp(
 
                 VesperFloatingNavBar(
                     selectedTab = uiState.selectedTab,
-                    isScrolling = isActiveTabScrolling,
                     onSelectTab = viewModel::selectTab
                 )
             }
@@ -279,6 +291,7 @@ fun VesperApp(
                     onDismiss = { viewModel.setConnectionsSheetOpen(false) }
                 )
             }
+        }
         }
     }
 }
