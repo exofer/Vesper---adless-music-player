@@ -35,7 +35,8 @@ class ChunkedDataSource(
         position = dataSpec.position
 
         val total = dataSpec.uri.getQueryParameter("clen")?.toLongOrNull()
-        if (total == null) {
+        // Pass through explicit bounded reads (e.g. ExoPlayer MP4 moov/sidx seek probes) untouched
+        if (total == null || dataSpec.length != C.LENGTH_UNSET.toLong()) {
             passthrough = true
             chunkOpen = true
             return upstream.open(dataSpec)

@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -468,31 +470,27 @@ private fun WaveformScrubber(
                 .fillMaxWidth()
                 .height(44.dp)
                 .pointerInput(durationMs) {
-                    detectTapGestures { offset ->
-                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        onSeekTo((fraction * durationMs).toLong())
-                    }
-                }
-                .pointerInput(durationMs) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            isDragging = true
-                            val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            dragPositionMs = (fraction * durationMs).toLong()
-                        },
-                        onHorizontalDrag = { change, _ ->
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        isDragging = true
+                        val startFrac = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        dragPositionMs = (startFrac * durationMs).toLong()
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
                             change.consume()
-                            val fraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            dragPositionMs = (fraction * durationMs).toLong()
-                        },
-                        onDragEnd = {
-                            onSeekTo(dragPositionMs)
-                            isDragging = false
-                        },
-                        onDragCancel = {
-                            isDragging = false
+                            val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            dragPositionMs = (frac * durationMs).toLong()
                         }
-                    )
+                        onSeekTo(dragPositionMs)
+                        isDragging = false
+                    }
                 }
         ) {
             val barCount = safePeaks.size

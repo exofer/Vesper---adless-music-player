@@ -222,8 +222,13 @@ class VesperViewModel @Inject constructor(
         } else {
             local.currentTrackId
         }
-        val currentTrack = allKnownTracks.firstOrNull { it.id == effectiveTrackId }
+        val rawTrack = allKnownTracks.firstOrNull { it.id == effectiveTrackId }
             ?: data.tracks.firstOrNull()
+        val currentTrack = if (rawTrack != null && playerSnap.usingRealPlayer && playerSnap.durationMs > 0L) {
+            rawTrack.copy(durationMs = playerSnap.durationMs)
+        } else {
+            rawTrack
+        }
         val effectiveIsPlaying = if (playerSnap.usingRealPlayer) playerSnap.isPlaying else local.isPlaying
         val effectivePosition = if (playerSnap.usingRealPlayer) playerSnap.positionMs else local.playbackPositionMs
 

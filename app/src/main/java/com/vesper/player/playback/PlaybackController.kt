@@ -87,7 +87,13 @@ class PlaybackController @Inject constructor(
                         }
 
                         override fun onPlaybackStateChanged(playbackState: Int) {
-                            if (playbackState == Player.STATE_ENDED && _snapshot.value.usingRealPlayer) {
+                            if (playbackState == Player.STATE_READY) {
+                                suppressPollUntilMs = 0L
+                                val dur = mediaController?.duration?.takeIf { it > 0L }
+                                if (dur != null && _snapshot.value.usingRealPlayer) {
+                                    _snapshot.value = _snapshot.value.copy(durationMs = dur)
+                                }
+                            } else if (playbackState == Player.STATE_ENDED && _snapshot.value.usingRealPlayer) {
                                 onTrackEndedCallback?.invoke()
                             }
                         }
@@ -115,7 +121,9 @@ class PlaybackController @Inject constructor(
                 delay(250L)
                 val controller = mediaController
                 val snap = _snapshot.value
-                if (snap.usingRealPlayer && controller != null && controller.isPlaying &&
+                if (snap.usingRealPlayer && controller != null &&
+                    controller.isPlaying &&
+                    controller.playbackState == Player.STATE_READY &&
                     System.currentTimeMillis() >= suppressPollUntilMs
                 ) {
                     _snapshot.value = snap.copy(
@@ -184,7 +192,7 @@ class PlaybackController @Inject constructor(
 
     fun seekTo(positionMs: Long) {
         val snap = _snapshot.value
-        suppressPollUntilMs = System.currentTimeMillis() + 450L
+        suppressPollUntilMs = System.currentTimeMillis() + 1_500L
         if (snap.usingRealPlayer) {
             mediaController?.seekTo(positionMs)
         }
