@@ -17,8 +17,9 @@ import javax.inject.Singleton
 @Singleton
 class VesperNewPipeDownloader @Inject constructor() : Downloader() {
 
-    private val ipv4FirstDns = Dns { hostname ->
-        Dns.SYSTEM.lookup(hostname).sortedBy { it is Inet6Address }
+    private val ipv4FirstDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> =
+            Dns.SYSTEM.lookup(hostname).sortedBy { it is Inet6Address }
     }
 
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
