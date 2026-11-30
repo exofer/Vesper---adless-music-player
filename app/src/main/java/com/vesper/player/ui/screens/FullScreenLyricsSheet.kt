@@ -61,12 +61,14 @@ import com.vesper.player.ui.theme.tabular
 fun FullScreenLyricsSheet(
     track: Track,
     isPlaying: Boolean,
+    isFetchingLyrics: Boolean,
     positionMs: Long,
     lyricsTextSize: LyricsTextSize,
     blurInactiveLines: Boolean,
     onDismiss: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onRetryLyrics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalVesperTokens.current
@@ -165,20 +167,36 @@ fun FullScreenLyricsSheet(
                         .padding(horizontal = VesperSpacing.xl),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
                         Text(
-                            text = "No synced lyrics yet",
+                            text = if (isFetchingLyrics) "Searching LRCLIB..." else "No synced lyrics found",
                             fontFamily = InterFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = lyricsTextSize.activeSp.sp,
                             lineHeight = (lyricsTextSize.activeSp * 1.3f).sp,
                             color = tokens.textPrimary
                         )
-                        Text(
-                            text = "Automatic LRCLIB .lrc lookup connects in Milestone 3.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = tokens.textSecondary
-                        )
+                        if (!isFetchingLyrics) {
+                            Text(
+                                text = "Tap below to retry LRCLIB lookup for ${track.title}.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = tokens.textSecondary
+                            )
+                            VesperGlassSurface(
+                                shape = RoundedCornerShape(50),
+                                elevated = true,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(onClick = onRetryLyrics)
+                            ) {
+                                Text(
+                                    text = "Retry Lyrics",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = tokens.accent,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
                     }
                 }
             } else {

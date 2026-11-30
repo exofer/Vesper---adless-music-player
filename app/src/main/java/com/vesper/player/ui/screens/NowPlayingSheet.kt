@@ -79,6 +79,7 @@ fun NowPlayingSheet(
     positionMs: Long,
     isFocusMode: Boolean,
     sleepTimerMinutes: Int?,
+    playbackErrorMessage: String?,
     swipeArtworkToSkip: Boolean,
     doubleTapArtworkToFavorite: Boolean,
     onDismiss: () -> Unit,
@@ -313,6 +314,14 @@ fun NowPlayingSheet(
                     durationMs = track.durationMs,
                     onSeekTo = onSeekTo
                 )
+
+                if (!playbackErrorMessage.isNullOrBlank() && !isFocusMode) {
+                    Text(
+                        text = playbackErrorMessage,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.accent
+                    )
+                }
 
                 AnimatedVisibility(
                     visible = !isFocusMode,

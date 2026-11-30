@@ -197,6 +197,7 @@ fun VesperApp(
                         positionMs = uiState.playbackPositionMs,
                         isFocusMode = uiState.isFocusMode,
                         sleepTimerMinutes = uiState.sleepTimerRemainingMinutes,
+                        playbackErrorMessage = uiState.playbackErrorMessage,
                         swipeArtworkToSkip = uiState.behavior.swipeArtworkToSkip,
                         doubleTapArtworkToFavorite = uiState.behavior.doubleTapArtworkToFavorite,
                         onDismiss = { viewModel.setNowPlayingExpanded(false) },
@@ -229,12 +230,14 @@ fun VesperApp(
                     FullScreenLyricsSheet(
                         track = track,
                         isPlaying = uiState.isPlaying,
+                        isFetchingLyrics = uiState.isFetchingLyrics,
                         positionMs = uiState.playbackPositionMs,
                         lyricsTextSize = uiState.behavior.lyricsTextSize,
                         blurInactiveLines = uiState.behavior.blurInactiveLyricsLines,
                         onDismiss = { viewModel.setFullScreenLyricsOpen(false) },
                         onTogglePlayPause = viewModel::togglePlayPause,
-                        onSeekTo = viewModel::seekTo
+                        onSeekTo = viewModel::seekTo,
+                        onRetryLyrics = viewModel::retryFetchLyrics
                     )
                 }
             }

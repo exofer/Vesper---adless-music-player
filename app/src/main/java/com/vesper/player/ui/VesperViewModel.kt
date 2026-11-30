@@ -76,6 +76,7 @@ data class VesperUiState(
     val isImportingPlaylist: Boolean = false,
     val importStatusMessage: String? = null,
     val backupStatusMessage: String? = null,
+    val playbackErrorMessage: String? = null,
     val isFetchingLyrics: Boolean = false,
     val currentTrack: Track? = SampleLibrary.tracks.firstOrNull(),
     val isPlaying: Boolean = false,
@@ -145,6 +146,7 @@ private data class LocalEphemeralState(
     val isImportingPlaylist: Boolean = false,
     val importStatusMessage: String? = null,
     val backupStatusMessage: String? = null,
+    val playbackErrorMessage: String? = null,
     val isFetchingLyrics: Boolean = false,
     val activeArtistDetail: Artist? = null,
     val isConnectionsSheetOpen: Boolean = false
@@ -254,6 +256,7 @@ class VesperViewModel @Inject constructor(
             isImportingPlaylist = local.isImportingPlaylist,
             importStatusMessage = local.importStatusMessage,
             backupStatusMessage = local.backupStatusMessage,
+            playbackErrorMessage = playerSnap.errorMessage,
             isFetchingLyrics = local.isFetchingLyrics,
             currentTrack = currentTrack,
             isPlaying = effectiveIsPlaying,
@@ -493,6 +496,10 @@ class VesperViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun retryFetchLyrics() {
+        uiState.value.currentTrack?.let { fetchLyricsForTrack(it) }
     }
 
     private fun fetchLyricsForTrack(track: Track) {

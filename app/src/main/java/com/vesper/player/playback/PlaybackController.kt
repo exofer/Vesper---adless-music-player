@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -28,7 +29,8 @@ data class PlaybackStateSnapshot(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val usingRealPlayer: Boolean = false
+    val usingRealPlayer: Boolean = false,
+    val errorMessage: String? = null
 )
 
 @Singleton
@@ -65,7 +67,10 @@ class PlaybackController @Inject constructor(
                     controller.addListener(object : Player.Listener {
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
                             if (_snapshot.value.usingRealPlayer) {
-                                _snapshot.value = _snapshot.value.copy(isPlaying = isPlaying)
+                                _snapshot.value = _snapshot.value.copy(
+                                    isPlaying = isPlaying,
+                                    errorMessage = if (isPlaying) null else _snapshot.value.errorMessage
+                                )
                             }
                         }
 
@@ -73,7 +78,8 @@ class PlaybackController @Inject constructor(
                             if (_snapshot.value.usingRealPlayer) {
                                 _snapshot.value = _snapshot.value.copy(
                                     activeTrackId = mediaItem?.mediaId,
-                                    positionMs = 0L
+                                    positionMs = 0L,
+                                    errorMessage = null
                                 )
                             }
                         }
@@ -82,6 +88,13 @@ class PlaybackController @Inject constructor(
                             if (playbackState == Player.STATE_ENDED && _snapshot.value.usingRealPlayer) {
                                 onTrackEndedCallback?.invoke()
                             }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            _snapshot.value = _snapshot.value.copy(
+                                isPlaying = false,
+                                errorMessage = "Audio playback failed: ${error.errorCodeName}"
+                            )
                         }
                     })
                     pendingQueue?.let { (tracks, startId) ->
@@ -115,13 +128,13 @@ class PlaybackController @Inject constructor(
         val startTarget = tracks.firstOrNull { it.id == startTrackId }
 
         if (startTarget?.mediaUri.isNullOrBlank()) {
-            // Track has no playable URI yet
             _snapshot.value = PlaybackStateSnapshot(
                 activeTrackId = startTrackId,
-                isPlaying = true,
+                isPlaying = false,
                 positionMs = 0L,
                 durationMs = startTarget?.durationMs ?: 0L,
-                usingRealPlayer = false
+                usingRealPlayer = false,
+                errorMessage = "Could not resolve audio stream for this track"
             )
             return
         }
@@ -131,13 +144,15 @@ class PlaybackController @Inject constructor(
             pendingQueue = tracks to startTrackId
             _snapshot.value = PlaybackStateSnapshot(
                 activeTrackId = startTrackId,
-                isPlaying = true,
+                isPlaying = false,
                 positionMs = 0L,
                 durationMs = startTarget?.durationMs ?: 0L,
-                usingRealPlayer = false
+                usingRealPlayer = false,
+                errorMessage = null
             )
             return
         }
+
         val items = playable.map { it.toMediaItem() }
         val startIndex = playable.indexOfFirst { it.id == startTrackId }.coerceAtLeast(0)
 
@@ -150,7 +165,8 @@ class PlaybackController @Inject constructor(
             isPlaying = true,
             positionMs = 0L,
             durationMs = startTarget?.durationMs ?: 0L,
-            usingRealPlayer = true
+            usingRealPlayer = true,
+            errorMessage = null
         )
     }
 
@@ -158,8 +174,8 @@ class PlaybackController @Inject constructor(
         val snap = _snapshot.value
         if (snap.usingRealPlayer) {
             mediaController?.let { if (play) it.play() else it.pause() }
+            _snapshot.value = snap.copy(isPlaying = play)
         }
-        _snapshot.value = snap.copy(isPlaying = play)
     }
 
     fun seekTo(positionMs: Long) {
