@@ -38,8 +38,9 @@ class ChunkedDataSource(
         // Pass through explicit bounded reads (e.g. ExoPlayer MP4 moov/sidx seek probes) untouched
         if (total == null || dataSpec.length != C.LENGTH_UNSET.toLong()) {
             passthrough = true
+            val opened = upstream.open(dataSpec)
             chunkOpen = true
-            return upstream.open(dataSpec)
+            return opened
         }
 
         passthrough = false

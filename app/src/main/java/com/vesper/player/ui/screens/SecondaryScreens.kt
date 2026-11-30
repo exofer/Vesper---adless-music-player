@@ -3,6 +3,8 @@ package com.vesper.player.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -138,11 +140,13 @@ fun SearchScreen(
         }
 
         item(key = "search_bar") {
-            VesperGlassSurface(
-                shape = RoundedCornerShape(18.dp),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = VesperSpacing.lg)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.surfaceSubtle)
+                    .border(1.dp, tokens.hairlineBorder, RoundedCornerShape(14.dp))
             ) {
                 Row(
                     modifier = Modifier

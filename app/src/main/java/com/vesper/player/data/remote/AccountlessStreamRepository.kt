@@ -201,7 +201,7 @@ class AccountlessStreamRepository @Inject constructor(
 
         val artist = subtitleRuns.firstOrNull { it != " • " && it != " & " && !it.contains(":") }
             ?: "YouTube Music"
-        val durationText = subtitleRuns.lastOrNull { Regex("""^\d+:\d{2}$""").matches(it.trim()) }
+        val durationText = subtitleRuns.lastOrNull { Regex("""^\d+:\d{2}(?::\d{2})?$""").matches(it.trim()) }
         val durationMs = durationText?.let { parseDurationMs(it.trim()) } ?: 210_000L
 
         val thumbUrl = renderer["thumbnail"]?.jsonObject

@@ -45,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -99,7 +98,7 @@ fun VesperFloatingNavBar(
     )
 
     VesperGlassSurface(
-        modifier = modifier.height(56.dp),
+        modifier = modifier.height(52.dp),
         shape = RoundedCornerShape(50),
         elevated = true
     ) {
@@ -209,18 +208,6 @@ private fun NavTabItem(
             Box(
                 modifier = Modifier
                     .size(dotSize)
-                    .then(
-                        if (isSelected) {
-                            Modifier.shadow(
-                                elevation = 4.dp,
-                                shape = CircleShape,
-                                ambientColor = tokens.activeIndicator,
-                                spotColor = tokens.activeIndicator
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
                     .background(
                         color = if (isSelected) tokens.activeIndicator else tokens.textTertiary,
                         shape = CircleShape

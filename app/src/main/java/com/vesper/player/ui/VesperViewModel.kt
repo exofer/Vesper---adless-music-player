@@ -392,7 +392,8 @@ class VesperViewModel @Inject constructor(
             val playableTrack = when {
                 !trackWithSource.localCachePath.isNullOrBlank() ->
                     trackWithSource.copy(mediaUri = "file://${trackWithSource.localCachePath}")
-                !trackWithSource.mediaUri.isNullOrBlank() -> trackWithSource
+                !trackWithSource.mediaUri.isNullOrBlank() && !isStreamUrlExpired(trackWithSource.mediaUri) ->
+                    trackWithSource
                 !trackWithSource.sourceUrl.isNullOrBlank() -> {
                     val resolved = streamRepository.resolvePlayableStream(trackWithSource)
                     if (resolved != null) {
@@ -408,8 +409,15 @@ class VesperViewModel @Inject constructor(
                 else -> trackWithSource
             }
 
-            // Persist streamed track into Room so Recently Played & Lyrics work seamlessly
-            trackDao.upsertTracks(listOf(playableTrack.toEntity()))
+            // Persist track metadata into Room without ephemeral googlevideo stream URLs
+            val persistableTrack = if (playableTrack.sourceType != AudioSourceType.LOCAL &&
+                playableTrack.localCachePath.isNullOrBlank()
+            ) {
+                playableTrack.copy(mediaUri = null)
+            } else {
+                playableTrack
+            }
+            trackDao.upsertTracks(listOf(persistableTrack.toEntity()))
             trackDao.markPlayed(playableTrack.id, System.currentTimeMillis())
 
             val queue = (uiState.value.allTracks + playableTrack).distinctBy { it.id }
@@ -427,6 +435,13 @@ class VesperViewModel @Inject constructor(
                 fetchLyricsForTrack(playableTrack)
             }
         }
+    }
+
+    private fun isStreamUrlExpired(mediaUri: String): Boolean {
+        val expireSec = Regex("""[?&]expire=(\d+)""").find(mediaUri)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            ?: return false
+        val nowSec = System.currentTimeMillis() / 1000L
+        return nowSec >= (expireSec - 300L)
     }
 
     fun togglePlayPause() {
@@ -462,7 +477,7 @@ class VesperViewModel @Inject constructor(
     }
 
     fun seekTo(positionMs: Long) {
-        val duration = uiState.value.currentTrack?.durationMs ?: 0L
+        val duration = (uiState.value.currentTrack?.durationMs ?: 0L).coerceAtLeast(0L)
         val clamped = positionMs.coerceIn(0L, duration)
         playbackController.seekTo(clamped)
         _local.update { it.copy(playbackPositionMs = clamped) }

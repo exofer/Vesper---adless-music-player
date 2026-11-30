@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,10 +69,10 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = VesperSpacing.lg, bottom = 168.dp),
-        verticalArrangement = Arrangement.spacedBy(VesperSpacing.xl)
+        contentPadding = PaddingValues(top = VesperSpacing.lg, bottom = 160.dp),
+        verticalArrangement = Arrangement.spacedBy(VesperSpacing.lg)
     ) {
-        // Top Header: Vesper wordmark + unobtrusive Accountless status pill
+        // Top Header: Vesper wordmark + quiet accountless indicator
         item(key = "header") {
             Row(
                 modifier = Modifier
@@ -91,8 +90,8 @@ fun HomeScreen(
                         contentDescription = "Vesper logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(9.dp))
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
                     )
                     Text(
                         text = "Vesper",
@@ -101,32 +100,28 @@ fun HomeScreen(
                     )
                 }
 
-                VesperGlassSurface(
-                    shape = RoundedCornerShape(50),
+                Row(
                     modifier = Modifier
-                        .height(36.dp)
+                        .clip(RoundedCornerShape(50))
                         .clickable(onClick = onOpenConnections)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(tokens.accent, CircleShape)
-                        )
-                        Text(
-                            text = if (uiState.connectedAccountsCount == 0) {
-                                "Accountless"
-                            } else {
-                                "${uiState.connectedAccountsCount} connected"
-                            },
-                            style = MaterialTheme.typography.labelMedium.tabular(),
-                            color = tokens.textSecondary
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(tokens.accent, CircleShape)
+                    )
+                    Text(
+                        text = if (uiState.connectedAccountsCount == 0) {
+                            "Accountless"
+                        } else {
+                            "${uiState.connectedAccountsCount} connected"
+                        },
+                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        color = tokens.textTertiary
+                    )
                 }
             }
         }
@@ -262,40 +257,26 @@ fun FilterPill(
 ) {
     val tokens = LocalVesperTokens.current
 
-    if (selected) {
+    Column(
+        modifier = modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) tokens.textPrimary else tokens.textTertiary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
         Box(
-            modifier = modifier
-                .height(36.dp)
-                .clip(RoundedCornerShape(50))
-                .background(tokens.accent)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = tokens.onAccent
-            )
-        }
-    } else {
-        VesperGlassSurface(
-            shape = RoundedCornerShape(50),
-            modifier = modifier
-                .height(36.dp)
-                .clickable(onClick = onClick)
-        ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = tokens.textSecondary
-                )
-            }
-        }
+            modifier = Modifier
+                .size(if (selected) 4.dp else 0.dp)
+                .background(tokens.accent, CircleShape)
+        )
     }
 }
 
@@ -307,58 +288,36 @@ private fun RecentlyPlayedCard(
 ) {
     val tokens = LocalVesperTokens.current
 
-    VesperGlassSurface(
+    Column(
         modifier = Modifier
-            .width(164.dp)
+            .width(138.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        elevated = isActive
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(VesperSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)
-        ) {
-            TrackArtwork(
-                track = track,
-                cornerRadiusOverride = 12.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(124.dp)
+        TrackArtwork(
+            track = track,
+            cornerRadiusOverride = 14.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(138.dp)
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isActive) tokens.accent else tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = track.codec,
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = if (track.isLossless) tokens.accent else tokens.textTertiary
-                )
-                Text(
-                    text = formatRelativeTime(track.lastPlayedEpochMs),
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = tokens.textTertiary
-                )
-            }
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -377,46 +336,34 @@ private fun ArtistAvatarItem(
 
     Column(
         modifier = Modifier
-            .width(84.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .width(74.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = VesperSpacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        VesperGlassSurface(
-            shape = CircleShape,
-            modifier = Modifier.size(68.dp)
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .background(Color(artist.accentColorHex).copy(alpha = 0.22f)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(artist.accentColorHex).copy(alpha = 0.24f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = initials,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = tokens.textPrimary
-                )
-            }
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = tokens.textPrimary
+            )
         }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = artist.name,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = tokens.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${artist.trackCount} tracks",
-                style = MaterialTheme.typography.labelSmall.tabular(),
-                color = tokens.textTertiary,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = artist.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = tokens.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -430,23 +377,23 @@ fun TrackRowItem(
 ) {
     val tokens = LocalVesperTokens.current
 
-    VesperGlassSurface(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        elevated = isActive
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isActive) tokens.surfaceSubtle else Color.Transparent)
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = VesperSpacing.md, vertical = 10.dp),
+                .padding(horizontal = VesperSpacing.sm, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TrackArtwork(
                 track = track,
                 cornerRadiusOverride = 10.dp,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(46.dp)
             )
 
             Spacer(modifier = Modifier.width(VesperSpacing.md))
@@ -460,11 +407,10 @@ fun TrackRowItem(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isActive) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = "Now playing",
-                            tint = tokens.accent,
-                            modifier = Modifier.size(14.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .background(tokens.accent, CircleShape)
                         )
                     }
                     Text(
@@ -477,8 +423,8 @@ fun TrackRowItem(
                 }
 
                 Text(
-                    text = "${track.artist} • ${track.codecStamp}",
-                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -489,12 +435,12 @@ fun TrackRowItem(
                 text = formatDuration(track.durationMs),
                 style = MaterialTheme.typography.labelMedium.tabular(),
                 color = tokens.textTertiary,
-                modifier = Modifier.padding(horizontal = VesperSpacing.sm)
+                modifier = Modifier.padding(horizontal = VesperSpacing.xs)
             )
 
             IconButton(
                 onClick = onToggleFavorite,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(44.dp)
             ) {
                 Icon(
                     imageVector = if (track.isFavorite) {
@@ -503,10 +449,20 @@ fun TrackRowItem(
                         Icons.Outlined.FavoriteBorder
                     },
                     contentDescription = if (track.isFavorite) "Remove favorite" else "Add favorite",
-                    tint = if (track.isFavorite) tokens.accent else tokens.textTertiary,
-                    modifier = Modifier.size(20.dp)
+                    tint = if (track.isFavorite) tokens.accent else tokens.textTertiary.copy(alpha = 0.5f),
+                    modifier = Modifier.size(18.dp)
                 )
             }
+        }
+
+        if (!isActive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 66.dp, end = VesperSpacing.sm)
+                    .height(0.5.dp)
+                    .background(tokens.hairlineBorder)
+            )
         }
     }
 }
@@ -516,17 +472,4 @@ fun formatDuration(ms: Long): String {
     val minutes = totalSeconds / 60L
     val seconds = totalSeconds % 60L
     return "%d:%02d".format(minutes, seconds)
-}
-
-private fun formatRelativeTime(epochMs: Long?): String {
-    if (epochMs == null) return ""
-    val diffMs = (System.currentTimeMillis() - epochMs).coerceAtLeast(0L)
-    val minutes = diffMs / 60_000L
-    val hours = minutes / 60L
-    return when {
-        minutes < 2L -> "Just now"
-        minutes < 60L -> "${minutes}m ago"
-        hours < 24L -> "${hours}h ago"
-        else -> "${hours / 24L}d ago"
-    }
 }

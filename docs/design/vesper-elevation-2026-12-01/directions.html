@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vesper — 3 Minimalistic Design Directions</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #060709;
+    color: #eef1f6;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    padding: 40px 24px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .board-header {
+    max-width: 1280px;
+    margin: 0 auto 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    padding-bottom: 16px;
+  }
+  .board-header h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+  .board-header span { font-size: 13px; color: #7e8796; }
+  .grid {
+    max-width: 1280px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 32px;
+  }
+  .col-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #8ea8c8;
+    margin-bottom: 12px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .col-label .tag { color: #7e8796; font-weight: 400; }
+  .phone {
+    width: 100%;
+    max-width: 390px;
+    height: 780px;
+    border-radius: 40px;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid rgba(255,255,255,0.1);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  /* DIRECTION A: Nocturnal Glass Instrument (Picked) */
+  .dir-a {
+    background: radial-gradient(circle at 22% 14%, rgba(62,92,132,0.22), transparent 55%), #090b0e;
+    padding: 28px 20px 20px;
+  }
+  .dir-a .top { display: flex; justify-content: space-between; align-items: center; }
+  .dir-a .brand { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; }
+  .dir-a .dot-status { width: 8px; height: 8px; border-radius: 50%; background: #8eb4df; }
+  .dir-a .tabs { display: flex; gap: 20px; margin-top: 20px; font-size: 14px; color: #6d7684; }
+  .dir-a .tabs .active { color: #f2f4f8; font-weight: 500; position: relative; }
+  .dir-a .tabs .active::after {
+    content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%);
+    width: 4px; height: 4px; border-radius: 50%; background: #8eb4df;
+  }
+  .dir-a .sec-title { font-size: 12px; color: #6d7684; margin-top: 28px; margin-bottom: 12px; letter-spacing: 0.02em; }
+  .dir-a .row {
+    display: flex; align-items: center; gap: 14px; padding: 10px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.045);
+  }
+  .dir-a .art { width: 44px; height: 44px; border-radius: 10px; background: linear-gradient(135deg, #2b3c52, #121822); }
+  .dir-a .meta { flex: 1; }
+  .dir-a .t { font-size: 15px; font-weight: 500; color: #f2f4f8; }
+  .dir-a .t.playing { color: #8eb4df; }
+  .dir-a .a { font-size: 13px; color: #7b8494; margin-top: 2px; }
+  .dir-a .dur { font-size: 12px; color: #5c6472; font-variant-numeric: tabular-nums; }
+  .dir-a .dock { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .dir-a .mini {
+    width: 100%; background: rgba(24,30,40,0.78); backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,0.10); border-radius: 18px;
+    padding: 10px 14px; display: flex; align-items: center; gap: 12px;
+  }
+  .dir-a .nav {
+    background: rgba(20,25,34,0.84); border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 999px; padding: 10px 22px; display: flex; gap: 26px; font-size: 12px; color: #6d7684;
+  }
+  .dir-a .nav .active { color: #f2f4f8; }
+
+  /* DIRECTION B: Monolith Swiss */
+  .dir-b { background: #050505; padding: 28px 20px 20px; font-family: "Inter", sans-serif; }
+  .dir-b .brand { font-size: 36px; font-weight: 600; letter-spacing: -0.04em; border-bottom: 1px solid #222; padding-bottom: 14px; }
+  .dir-b .row { display: flex; align-items: baseline; gap: 14px; padding: 14px 0; border-bottom: 1px solid #151515; }
+  .dir-b .idx { font-size: 11px; color: #555; font-variant-numeric: tabular-nums; width: 20px; }
+  .dir-b .t { font-size: 15px; font-weight: 500; flex: 1; }
+  .dir-b .dur { font-size: 12px; color: #666; font-variant-numeric: tabular-nums; }
+  .dir-b .mini { background: #111; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; justify-content: space-between; }
+
+  /* DIRECTION C: Tactile All-Glass */
+  .dir-c {
+    background: radial-gradient(circle at 70% 25%, rgba(124,167,217,0.28), transparent 55%), #0c1017;
+    padding: 28px 20px 20px;
+  }
+  .dir-c .card {
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 20px; padding: 14px; margin-bottom: 10px;
+  }
+</style>
+</head>
+<body>
+  <div class="board-header">
+    <h1>Vesper — Minimalistic Direction Study</h1>
+    <span>2026-12-01 · Target: Apple Design Award Minimalism</span>
+  </div>
+  <div class="grid">
+    <div>
+      <div class="col-label"><span>A. Nocturnal Glass Instrument</span><span class="tag">Selected</span></div>
+      <div class="phone dir-a">
+        <div>
+          <div class="top">
+            <div class="brand">Vesper</div>
+            <div class="dot-status" title="Accountless active"></div>
+          </div>
+          <div class="tabs">
+            <span class="active">All</span><span>Lossless</span><span>Favorites</span><span>Local</span>
+          </div>
+          <div class="sec-title">Library · 8 tracks</div>
+          <div class="row">
+            <div class="art"></div>
+            <div class="meta"><div class="t playing">Says</div><div class="a">Nils Frahm</div></div>
+            <div class="dur">8:16</div>
+          </div>
+          <div class="row">
+            <div class="art"></div>
+            <div class="meta"><div class="t">Everything In Its Right Place</div><div class="a">Radiohead</div></div>
+            <div class="dur">4:11</div>
+          </div>
+          <div class="row">
+            <div class="art"></div>
+            <div class="meta"><div class="t">Avril 14th</div><div class="a">Aphex Twin</div></div>
+            <div class="dur">2:05</div>
+          </div>
+          <div class="row">
+            <div class="art"></div>
+            <div class="meta"><div class="t">Midnight City</div><div class="a">M83</div></div>
+            <div class="dur">4:03</div>
+          </div>
+        </div>
+        <div class="dock">
+          <div class="mini">
+            <div class="art" style="width:36px;height:36px;border-radius:8px;"></div>
+            <div class="meta"><div class="t" style="font-size:14px;">Says</div><div class="a" style="font-size:12px;">Nils Frahm</div></div>
+            <div style="font-size:14px;">❚❚</div>
+          </div>
+          <div class="nav">
+            <span class="active">Home</span><span>Search</span><span>Library</span><span>Settings</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="col-label"><span>B. Monolith Swiss</span><span class="tag">Too cold / rigid</span></div>
+      <div class="phone dir-b">
+        <div>
+          <div class="brand">Vesper.</div>
+          <div class="row"><span class="idx">01</span><span class="t">Says — Nils Frahm</span><span class="dur">08:16</span></div>
+          <div class="row"><span class="idx">02</span><span class="t">Everything In Its Right Place</span><span class="dur">04:11</span></div>
+          <div class="row"><span class="idx">03</span><span class="t">Avril 14th — Aphex Twin</span><span class="dur">02:05</span></div>
+          <div class="row"><span class="idx">04</span><span class="t">Midnight City — M83</span><span class="dur">04:03</span></div>
+        </div>
+        <div class="mini"><span>NOW: SAYS</span><span>01:12 / 08:16</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="col-label"><span>C. Tactile All-Glass</span><span class="tag">Visual noise</span></div>
+      <div class="phone dir-c">
+        <div>
+          <div style="font-size:28px;font-weight:600;margin-bottom:18px;">Vesper</div>
+          <div class="card">All · Lossless · Favorites</div>
+          <div class="card">Says — Nils Frahm</div>
+          <div class="card">Everything In Its Right Place</div>
+          <div class="card">Avril 14th — Aphex Twin</div>
+        </div>
+        <div class="card" style="margin-bottom:0;">MiniPlayer Glass Box</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

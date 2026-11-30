@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import com.vesper.player.domain.model.AudioDspSettings
 import com.vesper.player.domain.model.EQ_BAND_LABELS
 import com.vesper.player.domain.model.EqPreset
-import com.vesper.player.ui.components.VesperGlassSurface
 import com.vesper.player.ui.theme.LocalVesperTokens
 import com.vesper.player.ui.theme.VesperSpacing
 import com.vesper.player.ui.theme.tabular
@@ -99,25 +98,17 @@ fun ParametricEqSheet(
             ) {
                 items(EqPreset.entries, key = { it.name }) { preset ->
                     val selected = dsp.eqPreset == preset
-                    VesperGlassSurface(
-                        shape = RoundedCornerShape(12.dp),
-                        elevated = selected,
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .then(
-                                if (selected) {
-                                    Modifier.border(1.dp, tokens.accent, RoundedCornerShape(12.dp))
-                                } else {
-                                    Modifier
-                                }
-                            )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) tokens.accent else tokens.surfaceSubtle)
                             .clickable { onSelectPreset(preset) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = preset.label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) tokens.accent else tokens.textSecondary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            color = if (selected) tokens.onAccent else tokens.textSecondary
                         )
                     }
                 }
@@ -253,37 +244,29 @@ private fun QuickDspChip(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalVesperTokens.current
-    VesperGlassSurface(
-        shape = RoundedCornerShape(14.dp),
-        elevated = active,
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .then(
-                if (active) {
-                    Modifier.border(1.dp, tokens.accent, RoundedCornerShape(14.dp))
-                } else {
-                    Modifier
-                }
+            .clip(RoundedCornerShape(12.dp))
+            .background(tokens.surfaceSubtle)
+            .border(
+                width = 1.dp,
+                color = if (active) tokens.accent.copy(alpha = 0.65f) else tokens.hairlineBorder,
+                shape = RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = tokens.textPrimary
-            )
-            Text(
-                text = if (active) "On" else "Off",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (active) tokens.accent else tokens.textTertiary
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = tokens.textPrimary
+        )
+        Text(
+            text = if (active) "On" else "Off",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (active) tokens.accent else tokens.textTertiary
+        )
     }
 }

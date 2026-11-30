@@ -98,6 +98,19 @@ class PlaybackController @Inject constructor(
                             }
                         }
 
+                        override fun onPositionDiscontinuity(
+                            oldPosition: Player.PositionInfo,
+                            newPosition: Player.PositionInfo,
+                            reason: Int
+                        ) {
+                            if (reason == Player.DISCONTINUITY_REASON_SEEK && _snapshot.value.usingRealPlayer) {
+                                suppressPollUntilMs = 0L
+                                _snapshot.value = _snapshot.value.copy(
+                                    positionMs = newPosition.positionMs.coerceAtLeast(0L)
+                                )
+                            }
+                        }
+
                         override fun onPlayerError(error: PlaybackException) {
                             _snapshot.value = _snapshot.value.copy(
                                 isPlaying = false,

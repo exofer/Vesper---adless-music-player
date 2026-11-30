@@ -21,6 +21,8 @@ data class VesperColorTokens(
     val canvasBase: Color,
     val glassSurfaceTint: Color,
     val glassElevatedTint: Color,
+    val surfaceSubtle: Color,
+    val hairlineBorder: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val textTertiary: Color,
@@ -42,12 +44,27 @@ object VesperSpacing {
 }
 
 object VesperMotion {
+    const val PressDurationMs = 130
+    const val SheetDurationMs = 260
+    const val ExitDurationMs = 200
+
     val EaseOutQuint = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+    val EaseInExit = CubicBezierEasing(0.55f, 0f, 1f, 0.45f)
     val EaseInOutStandard = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
 
     fun <T> navSpring(): SpringSpec<T> = spring(
         dampingRatio = 0.82f,
         stiffness = 380f
+    )
+
+    fun <T> pressSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.85f,
+        stiffness = 500f
+    )
+
+    fun <T> scrubberSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.78f,
+        stiffness = 420f
     )
 
     fun <T> backdropTween() = tween<T>(
@@ -56,8 +73,13 @@ object VesperMotion {
     )
 
     fun <T> sheetTween() = tween<T>(
-        durationMillis = 280,
+        durationMillis = SheetDurationMs,
         easing = EaseOutQuint
+    )
+
+    fun <T> exitTween() = tween<T>(
+        durationMillis = ExitDurationMs,
+        easing = EaseInExit
     )
 }
 
@@ -71,30 +93,34 @@ val LocalAppearanceSettings = staticCompositionLocalOf {
 
 fun tokensForPreset(preset: ThemePreset): VesperColorTokens = when (preset) {
     ThemePreset.MIDNIGHT_FROST -> VesperColorTokens(
-        canvasBase = Color(0xFF0A0C10),
-        glassSurfaceTint = Color(0xFF151A22),
-        glassElevatedTint = Color(0xFF1E2530),
-        textPrimary = Color(0xFFF2F4F8),
-        textSecondary = Color(0xFFA2ABB8),
-        textTertiary = Color(0xFF6B7482),
-        accent = Color(0xFF7CA7D9),
-        onAccent = Color(0xFF0A0F14),
+        canvasBase = Color(0xFF080A0D),
+        glassSurfaceTint = Color(0xFF12161E),
+        glassElevatedTint = Color(0xFF191F2A),
+        surfaceSubtle = Color.White.copy(alpha = 0.045f),
+        hairlineBorder = Color.White.copy(alpha = 0.06f),
+        textPrimary = Color(0xFFF3F5F9),
+        textSecondary = Color(0xFF9EA7B5),
+        textTertiary = Color(0xFF646D7B),
+        accent = Color(0xFF8BB2DF),
+        onAccent = Color(0xFF080C12),
         activeIndicator = Color(0xFF9EC1EA),
-        specularTop = Color.White.copy(alpha = 0.16f),
-        specularBottom = Color.White.copy(alpha = 0.03f),
+        specularTop = Color.White.copy(alpha = 0.13f),
+        specularBottom = Color.White.copy(alpha = 0.02f),
         isDark = true
     )
 
     ThemePreset.MORNING_MIST -> VesperColorTokens(
-        canvasBase = Color(0xFFECEFF3),
+        canvasBase = Color(0xFFEDEFF2),
         glassSurfaceTint = Color(0xFFF7F8FA),
         glassElevatedTint = Color(0xFFFFFFFF),
-        textPrimary = Color(0xFF14181F),
+        surfaceSubtle = Color.Black.copy(alpha = 0.04f),
+        hairlineBorder = Color.Black.copy(alpha = 0.065f),
+        textPrimary = Color(0xFF12161D),
         textSecondary = Color(0xFF4F5866),
         textTertiary = Color(0xFF7B8494),
-        accent = Color(0xFF2E5E8C),
+        accent = Color(0xFF2B5A87),
         onAccent = Color(0xFFFFFFFF),
-        activeIndicator = Color(0xFF2E5E8C),
+        activeIndicator = Color(0xFF2B5A87),
         specularTop = Color.White.copy(alpha = 0.65f),
         specularBottom = Color.White.copy(alpha = 0.18f),
         isDark = false
@@ -104,14 +130,16 @@ fun tokensForPreset(preset: ThemePreset): VesperColorTokens = when (preset) {
         canvasBase = Color(0xFF000000),
         glassSurfaceTint = Color(0xFF08090C),
         glassElevatedTint = Color(0xFF101216),
+        surfaceSubtle = Color.White.copy(alpha = 0.045f),
+        hairlineBorder = Color.White.copy(alpha = 0.07f),
         textPrimary = Color(0xFFF5F7FA),
         textSecondary = Color(0xFF9AA2AE),
         textTertiary = Color(0xFF636B77),
         accent = Color(0xFF8FB4DF),
         onAccent = Color(0xFF000000),
         activeIndicator = Color(0xFF8FB4DF),
-        specularTop = Color.White.copy(alpha = 0.16f),
-        specularBottom = Color.White.copy(alpha = 0.03f),
+        specularTop = Color.White.copy(alpha = 0.14f),
+        specularBottom = Color.White.copy(alpha = 0.025f),
         isDark = true
     )
 
@@ -119,6 +147,8 @@ fun tokensForPreset(preset: ThemePreset): VesperColorTokens = when (preset) {
         canvasBase = Color(0xFFEDE7DE),
         glassSurfaceTint = Color(0xFFF6F2EB),
         glassElevatedTint = Color(0xFFFCF9F5),
+        surfaceSubtle = Color(0xFF1F1B16).copy(alpha = 0.045f),
+        hairlineBorder = Color(0xFF1F1B16).copy(alpha = 0.07f),
         textPrimary = Color(0xFF1F1B16),
         textSecondary = Color(0xFF5D554B),
         textTertiary = Color(0xFF887F73),
@@ -131,17 +161,19 @@ fun tokensForPreset(preset: ThemePreset): VesperColorTokens = when (preset) {
     )
 
     ThemePreset.SAGE_MIST -> VesperColorTokens(
-        canvasBase = Color(0xFF0C1210),
-        glassSurfaceTint = Color(0xFF16201C),
-        glassElevatedTint = Color(0xFF1F2D28),
+        canvasBase = Color(0xFF0B110F),
+        glassSurfaceTint = Color(0xFF141E1A),
+        glassElevatedTint = Color(0xFF1C2924),
+        surfaceSubtle = Color.White.copy(alpha = 0.045f),
+        hairlineBorder = Color.White.copy(alpha = 0.06f),
         textPrimary = Color(0xFFEFF5F2),
         textSecondary = Color(0xFF9EB0A7),
         textTertiary = Color(0xFF697A72),
         accent = Color(0xFF84B89F),
         onAccent = Color(0xFF0A120E),
         activeIndicator = Color(0xFF9DCCB5),
-        specularTop = Color.White.copy(alpha = 0.16f),
-        specularBottom = Color.White.copy(alpha = 0.03f),
+        specularTop = Color.White.copy(alpha = 0.13f),
+        specularBottom = Color.White.copy(alpha = 0.02f),
         isDark = true
     )
 }
