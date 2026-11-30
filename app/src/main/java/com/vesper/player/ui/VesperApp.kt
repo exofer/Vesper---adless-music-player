@@ -75,6 +75,7 @@ fun VesperApp(
                     allTracks = uiState.allTracks,
                     remoteResults = uiState.remoteSearchResults,
                     isSearchingRemote = uiState.isSearchingRemote,
+                    remoteSearchError = uiState.remoteSearchError,
                     isImportingPlaylist = uiState.isImportingPlaylist,
                     importStatusMessage = uiState.importStatusMessage,
                     currentTrackId = uiState.currentTrack?.id,

@@ -2,6 +2,7 @@ package com.vesper.player.data.remote
 
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.internal.http.HttpMethod
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
@@ -25,7 +26,12 @@ class VesperNewPipeDownloader @Inject constructor() : Downloader() {
         val headers = request.headers()
         val bodyBytes = request.dataToSend()
 
-        val requestBody = bodyBytes?.toRequestBody(null)
+        val requestBody = when {
+            bodyBytes != null -> bodyBytes.toRequestBody(null)
+            HttpMethod.requiresRequestBody(method) -> ByteArray(0).toRequestBody(null)
+            else -> null
+        }
+
         val okRequestBuilder = okhttp3.Request.Builder()
             .method(method, requestBody)
             .url(url)

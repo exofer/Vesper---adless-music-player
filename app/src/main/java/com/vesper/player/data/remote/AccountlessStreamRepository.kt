@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -22,6 +23,11 @@ data class ResolvedStream(
     val bitrateKbps: Int?
 )
 
+data class RemoteSearchOutcome(
+    val tracks: List<Track>,
+    val errorMessage: String? = null
+)
+
 @Singleton
 class AccountlessStreamRepository @Inject constructor(
     private val downloader: VesperNewPipeDownloader
@@ -29,11 +35,11 @@ class AccountlessStreamRepository @Inject constructor(
     @Volatile
     private var initialized = false
 
-    private fun ensureInit() {
+    fun ensureInit() {
         if (!initialized) {
             synchronized(this) {
                 if (!initialized) {
-                    NewPipe.init(downloader)
+                    NewPipe.init(downloader, Localization("en", "US"))
                     initialized = true
                 }
             }
@@ -44,41 +50,59 @@ class AccountlessStreamRepository @Inject constructor(
         query: String,
         source: AudioSourceType?,
         limit: Int = 12
-    ): List<Track> = withContext(Dispatchers.IO) {
-        if (query.isBlank()) return@withContext emptyList()
+    ): RemoteSearchOutcome = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext RemoteSearchOutcome(emptyList())
         ensureInit()
 
         val results = mutableListOf<Track>()
+        val errors = mutableListOf<String>()
 
         if (source == null || source == AudioSourceType.YOUTUBE_MUSIC) {
-            runCatching {
+            val ytResult = runCatching {
                 val ytService = ServiceList.YouTube
-                val extractor = ytService.getSearchExtractor(query, listOf("music_songs"), "")
-                val info = SearchInfo.getInfo(extractor)
-                info.relatedItems
-                    .filterIsInstance<StreamInfoItem>()
-                    .take(limit)
-                    .mapTo(results) { item ->
-                        item.toDomainTrack(AudioSourceType.YOUTUBE_MUSIC)
-                    }
+                val items = runCatching {
+                    val musicExtractor = ytService.getSearchExtractor(query, listOf("music_songs"), "")
+                    SearchInfo.getInfo(musicExtractor).relatedItems
+                        .filterIsInstance<StreamInfoItem>()
+                }.getOrElse { emptyList() }
+
+                val finalItems = if (items.isNotEmpty()) {
+                    items
+                } else {
+                    val generalExtractor = ytService.getSearchExtractor(query)
+                    SearchInfo.getInfo(generalExtractor).relatedItems
+                        .filterIsInstance<StreamInfoItem>()
+                }
+
+                finalItems.take(limit).map { it.toDomainTrack(AudioSourceType.YOUTUBE_MUSIC) }
+            }
+
+            ytResult.onSuccess { results.addAll(it) }
+            ytResult.onFailure { err ->
+                errors.add("YouTube Music: ${err.message ?: err.javaClass.simpleName}")
             }
         }
 
         if (source == null || source == AudioSourceType.SOUNDCLOUD) {
-            runCatching {
+            val scResult = runCatching {
                 val scService = ServiceList.SoundCloud
                 val extractor = scService.getSearchExtractor(query)
-                val info = SearchInfo.getInfo(extractor)
-                info.relatedItems
+                SearchInfo.getInfo(extractor).relatedItems
                     .filterIsInstance<StreamInfoItem>()
                     .take(limit)
-                    .mapTo(results) { item ->
-                        item.toDomainTrack(AudioSourceType.SOUNDCLOUD)
-                    }
+                    .map { it.toDomainTrack(AudioSourceType.SOUNDCLOUD) }
+            }
+
+            scResult.onSuccess { results.addAll(it) }
+            scResult.onFailure { err ->
+                errors.add("SoundCloud: ${err.message ?: err.javaClass.simpleName}")
             }
         }
 
-        results
+        RemoteSearchOutcome(
+            tracks = results,
+            errorMessage = if (results.isEmpty() && errors.isNotEmpty()) errors.joinToString(" • ") else null
+        )
     }
 
     suspend fun resolvePlayableStream(track: Track): ResolvedStream? = withContext(Dispatchers.IO) {

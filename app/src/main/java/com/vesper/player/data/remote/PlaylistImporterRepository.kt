@@ -9,8 +9,13 @@ import com.vesper.player.domain.model.AudioSourceType
 import com.vesper.player.domain.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
-import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import java.util.UUID
@@ -32,6 +37,8 @@ class PlaylistImporterRepository @Inject constructor(
     private val trackDao: TrackDao,
     private val playlistDao: PlaylistDao
 ) {
+    private val json = Json { ignoreUnknownKeys = true }
+
     suspend fun importFromUrl(rawUrl: String): Result<ImportedPlaylistResult> = withContext(Dispatchers.IO) {
         val url = rawUrl.trim()
         if (url.isBlank()) {
@@ -39,11 +46,12 @@ class PlaylistImporterRepository @Inject constructor(
         }
 
         runCatching {
-            NewPipe.init(downloader)
+            streamRepository.ensureInit()
             when {
                 url.contains("youtube.com", ignoreCase = true) ||
                     url.contains("youtu.be", ignoreCase = true) -> {
-                    importNewPipePlaylist(ServiceList.YouTube, url, AudioSourceType.YOUTUBE_MUSIC, "YouTube Music")
+                    val normalized = url.replace("music.youtube.com", "www.youtube.com", ignoreCase = true)
+                    importNewPipePlaylist(ServiceList.YouTube, normalized, AudioSourceType.YOUTUBE_MUSIC, "YouTube Music")
                 }
 
                 url.contains("soundcloud.com", ignoreCase = true) -> {
@@ -81,18 +89,29 @@ class PlaylistImporterRepository @Inject constructor(
                 sourceType = sourceType
             )
         }
+        if (tracks.isEmpty()) {
+            throw IllegalStateException("No playable tracks found in $sourceLabel playlist")
+        }
         savePlaylist(playlistName, sourceLabel, tracks)
         return ImportedPlaylistResult(playlistName, sourceLabel, tracks.size)
     }
 
     private suspend fun importSpotifyPublicPlaylist(url: String): ImportedPlaylistResult {
-        val embedUrl = url
-            .replace("open.spotify.com/", "open.spotify.com/embed/")
+        val cleaned = url
             .substringBefore("?")
+            .replace(Regex("/intl-[a-zA-Z-]+/"), "/")
+        val embedUrl = if (cleaned.contains("/embed/")) {
+            cleaned
+        } else {
+            cleaned.replace("open.spotify.com/", "open.spotify.com/embed/")
+        }
 
         val request = Request.Builder()
             .url(embedUrl)
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0")
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            )
             .build()
 
         val html = downloader.okHttpClient.newCall(request).execute().use { resp ->
@@ -102,26 +121,65 @@ class PlaylistImporterRepository @Inject constructor(
             resp.body?.string() ?: ""
         }
 
-        // Extract title & track pairs from Spotify embed JSON payload
-        val titleMatch = Regex(""""title":"([^"]+)"""").find(html)
-        val playlistName = titleMatch?.groupValues?.getOrNull(1)?.unescapeJson() ?: "Spotify Import"
+        val nextDataMatch = Regex("""<script id="__NEXT_DATA__"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+            .find(html)
+            ?.groupValues
+            ?.getOrNull(1)
 
-        val trackRegex = Regex(""""name":"([^"]{1,120})","subtitle":"([^"]{1,120})"""")
-        val pairs = trackRegex.findAll(html)
-            .map { it.groupValues[1].unescapeJson() to it.groupValues[2].unescapeJson() }
-            .distinct()
-            .take(30)
-            .toList()
+        var playlistName = "Spotify Import"
+        val pairs = mutableListOf<Pair<String, String>>()
+
+        if (!nextDataMatch.isNullOrBlank()) {
+            runCatching {
+                val root = json.parseToJsonElement(nextDataMatch).jsonObject
+                val entity = root["props"]?.jsonObject
+                    ?.get("pageProps")?.jsonObject
+                    ?.get("state")?.jsonObject
+                    ?.get("data")?.jsonObject
+                    ?.get("entity")?.jsonObject
+
+                entity?.get("name")?.jsonPrimitive?.content?.let { playlistName = it }
+                entity?.get("title")?.jsonPrimitive?.content?.let { playlistName = it }
+
+                val trackList = entity?.get("trackList")?.jsonArray
+                trackList?.forEach { elem ->
+                    val obj = elem.jsonObject
+                    val t = obj["title"]?.jsonPrimitive?.content
+                        ?: obj["name"]?.jsonPrimitive?.content
+                    val a = obj["subtitle"]?.jsonPrimitive?.content
+                        ?: obj["artists"]?.jsonArray?.firstOrNull()?.jsonObject?.get("name")?.jsonPrimitive?.content
+                        ?: "Unknown Artist"
+                    if (!t.isNullOrBlank()) {
+                        pairs.add(t to a.replace('\u00A0', ' '))
+                    }
+                }
+            }
+        }
+
+        if (pairs.isEmpty()) {
+            val titleMatch = Regex(""""title":"([^"]+)"""").find(html)
+            playlistName = titleMatch?.groupValues?.getOrNull(1)?.unescapeJson() ?: playlistName
+
+            val trackRegex = Regex(""""(?:title|name)":"([^"]{1,120})","subtitle":"([^"]{1,120})"""")
+            trackRegex.findAll(html)
+                .map { it.groupValues[1].unescapeJson() to it.groupValues[2].unescapeJson() }
+                .distinct()
+                .take(30)
+                .toCollection(pairs)
+        }
 
         if (pairs.isEmpty()) {
             throw IllegalStateException("No public tracks found on this Spotify link")
         }
 
         val resolvedTracks = mutableListOf<Track>()
-        for ((trackTitle, artistName) in pairs) {
-            val ytMatch = streamRepository
-                .searchTracks("$trackTitle $artistName", AudioSourceType.YOUTUBE_MUSIC, limit = 1)
-                .firstOrNull()
+        for ((trackTitle, artistName) in pairs.take(30)) {
+            val outcome = streamRepository.searchTracks(
+                query = "$trackTitle $artistName",
+                source = AudioSourceType.YOUTUBE_MUSIC,
+                limit = 1
+            )
+            val ytMatch = outcome.tracks.firstOrNull()
             if (ytMatch != null) {
                 resolvedTracks.add(ytMatch.copy(album = playlistName))
             } else {
@@ -198,6 +256,7 @@ class PlaylistImporterRepository @Inject constructor(
 
     private fun String.unescapeJson(): String =
         replace("\\u0026", "&")
+            .replace("\\u00a0", " ")
             .replace("\\\"", "\"")
             .replace("\\/", "/")
 }

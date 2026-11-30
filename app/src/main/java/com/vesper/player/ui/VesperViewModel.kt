@@ -66,6 +66,7 @@ data class VesperUiState(
     val allTracks: List<Track> = SampleLibrary.tracks,
     val remoteSearchResults: List<Track> = emptyList(),
     val isSearchingRemote: Boolean = false,
+    val remoteSearchError: String? = null,
     val artists: List<Artist> = SampleLibrary.artists,
     val musicFolders: List<FolderEntity> = emptyList(),
     val playlists: List<PlaylistEntity> = emptyList(),
@@ -138,6 +139,7 @@ private data class LocalEphemeralState(
     val isScanningFolder: Boolean = false,
     val remoteSearchResults: List<Track> = emptyList(),
     val isSearchingRemote: Boolean = false,
+    val remoteSearchError: String? = null,
     val isImportingPlaylist: Boolean = false,
     val importStatusMessage: String? = null,
     val isFetchingLyrics: Boolean = false,
@@ -178,6 +180,7 @@ class VesperViewModel @Inject constructor(
 
     private val _local = MutableStateFlow(LocalEphemeralState())
     private var sleepTimerJob: Job? = null
+    private var searchJob: Job? = null
 
     private val tracksFlow = trackDao.observeAllTracks().map { entities ->
         if (entities.isEmpty()) SampleLibrary.tracks else entities.map { it.toDomain() }
@@ -238,6 +241,7 @@ class VesperViewModel @Inject constructor(
             allTracks = data.tracks,
             remoteSearchResults = local.remoteSearchResults,
             isSearchingRemote = local.isSearchingRemote,
+            remoteSearchError = local.remoteSearchError,
             artists = if (derivedArtists.isNotEmpty()) derivedArtists else SampleLibrary.artists,
             musicFolders = data.folders,
             playlists = data.playlists,
@@ -492,14 +496,27 @@ class VesperViewModel @Inject constructor(
 
     // Accountless Remote Search (YouTube Music & SoundCloud via NewPipeExtractor)
     fun searchRemote(query: String, source: AudioSourceType?) {
+        searchJob?.cancel()
         if (query.isBlank()) {
-            _local.update { it.copy(remoteSearchResults = emptyList(), isSearchingRemote = false) }
+            _local.update {
+                it.copy(
+                    remoteSearchResults = emptyList(),
+                    isSearchingRemote = false,
+                    remoteSearchError = null
+                )
+            }
             return
         }
-        viewModelScope.launch {
-            _local.update { it.copy(isSearchingRemote = true) }
-            val results = streamRepository.searchTracks(query, source)
-            _local.update { it.copy(remoteSearchResults = results, isSearchingRemote = false) }
+        searchJob = viewModelScope.launch {
+            _local.update { it.copy(isSearchingRemote = true, remoteSearchError = null) }
+            val outcome = streamRepository.searchTracks(query, source)
+            _local.update {
+                it.copy(
+                    remoteSearchResults = outcome.tracks,
+                    isSearchingRemote = false,
+                    remoteSearchError = outcome.errorMessage
+                )
+            }
         }
     }
 

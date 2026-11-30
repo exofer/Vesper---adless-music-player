@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -49,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.vesper.player.data.local.FolderEntity
 import com.vesper.player.data.local.PlaylistEntity
@@ -69,6 +72,7 @@ fun SearchScreen(
     allTracks: List<Track>,
     remoteResults: List<Track>,
     isSearchingRemote: Boolean,
+    remoteSearchError: String?,
     isImportingPlaylist: Boolean,
     importStatusMessage: String?,
     currentTrackId: String?,
@@ -165,6 +169,14 @@ fun SearchScreen(
                             value = query,
                             onValueChange = { query = it },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    if (query.isNotBlank() && selectedSource != AudioSourceType.LOCAL) {
+                                        onSearchRemote(query.trim(), selectedSource)
+                                    }
+                                }
+                            ),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = tokens.textPrimary),
                             cursorBrush = SolidColor(tokens.accent),
                             modifier = Modifier.fillMaxWidth()
@@ -262,6 +274,33 @@ fun SearchScreen(
                         )
                     }
                 }
+            }
+        }
+
+        if (!remoteSearchError.isNullOrBlank()) {
+            item(key = "search_error") {
+                VesperGlassSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = VesperSpacing.lg)
+                ) {
+                    Text(
+                        text = remoteSearchError,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.textSecondary,
+                        modifier = Modifier.padding(VesperSpacing.md)
+                    )
+                }
+            }
+        } else if (query.isNotBlank() && !isSearchingRemote && combinedResults.isEmpty()) {
+            item(key = "search_empty") {
+                Text(
+                    text = "No matching tracks found for \"$query\"",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary,
+                    modifier = Modifier.padding(horizontal = VesperSpacing.lg)
+                )
             }
         }
 
