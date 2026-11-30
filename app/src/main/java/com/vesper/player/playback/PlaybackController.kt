@@ -41,6 +41,8 @@ class PlaybackController @Inject constructor(
 
     private var mediaController: MediaController? = null
     private var pendingQueue: Pair<List<Track>, String>? = null
+    @Volatile
+    private var suppressPollUntilMs: Long = 0L
 
     private val _snapshot = MutableStateFlow(PlaybackStateSnapshot())
     val snapshot: StateFlow<PlaybackStateSnapshot> = _snapshot.asStateFlow()
@@ -113,7 +115,9 @@ class PlaybackController @Inject constructor(
                 delay(250L)
                 val controller = mediaController
                 val snap = _snapshot.value
-                if (snap.usingRealPlayer && controller != null && controller.isPlaying) {
+                if (snap.usingRealPlayer && controller != null && controller.isPlaying &&
+                    System.currentTimeMillis() >= suppressPollUntilMs
+                ) {
                     _snapshot.value = snap.copy(
                         positionMs = controller.currentPosition.coerceAtLeast(0L),
                         durationMs = controller.duration.coerceAtLeast(snap.durationMs)
@@ -180,6 +184,7 @@ class PlaybackController @Inject constructor(
 
     fun seekTo(positionMs: Long) {
         val snap = _snapshot.value
+        suppressPollUntilMs = System.currentTimeMillis() + 450L
         if (snap.usingRealPlayer) {
             mediaController?.seekTo(positionMs)
         }

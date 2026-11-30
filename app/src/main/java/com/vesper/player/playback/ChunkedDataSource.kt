@@ -87,7 +87,7 @@ class ChunkedDataSource(
 
     private fun closeChunk() {
         if (chunkOpen) {
-            upstream.close()
+            runCatching { upstream.close() }
             chunkOpen = false
         }
     }

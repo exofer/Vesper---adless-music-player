@@ -2,6 +2,7 @@ package com.vesper.player.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,8 @@ fun VesperMiniPlayer(
     isPlaying: Boolean,
     positionMs: Long,
     onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -61,6 +64,17 @@ fun VesperMiniPlayer(
                         if (dragDelta < -32f) {
                             onExpand()
                         }
+                    }
+                )
+            }
+            .pointerInput(track.id) {
+                var hDrag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { hDrag = 0f },
+                    onHorizontalDrag = { _, dragAmount -> hDrag += dragAmount },
+                    onDragEnd = {
+                        if (hDrag < -72f) onSkipNext()
+                        else if (hDrag > 72f) onSkipPrevious()
                     }
                 )
             }

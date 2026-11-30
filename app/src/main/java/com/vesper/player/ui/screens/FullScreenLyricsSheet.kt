@@ -5,6 +5,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,11 +38,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,10 +109,18 @@ fun FullScreenLyricsSheet(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Top bar: Artwork + Track Title/Artist + Close
+            // Top bar: Artwork + Track Title/Artist + Close (swipe down to close)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pointerInput(track.id) {
+                        var vDrag = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { vDrag = 0f },
+                            onVerticalDrag = { _, dragAmount -> vDrag += dragAmount },
+                            onDragEnd = { if (vDrag > 90f) onDismiss() }
+                        )
+                    }
                     .padding(horizontal = VesperSpacing.lg, vertical = VesperSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -260,24 +273,38 @@ fun FullScreenLyricsSheet(
                     modifier = Modifier.padding(horizontal = VesperSpacing.lg, vertical = VesperSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    var isDraggingSlider by remember { mutableStateOf(false) }
+                    var dragFraction by remember { mutableStateOf(0f) }
+                    val currentFraction = if (isDraggingSlider) {
+                        dragFraction
+                    } else if (track.durationMs > 0L) {
+                        (positionMs.toFloat() / track.durationMs.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val displayedMs = if (isDraggingSlider) (dragFraction * track.durationMs).toLong() else positionMs
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = formatDuration(positionMs),
+                            text = formatDuration(displayedMs),
                             style = MaterialTheme.typography.labelMedium.tabular(),
                             color = tokens.textSecondary,
                             modifier = Modifier.width(42.dp)
                         )
 
                         Slider(
-                            value = if (track.durationMs > 0L) {
-                                (positionMs.toFloat() / track.durationMs.toFloat()).coerceIn(0f, 1f)
-                            } else {
-                                0f
+                            value = currentFraction,
+                            onValueChange = { frac ->
+                                isDraggingSlider = true
+                                dragFraction = frac
                             },
-                            onValueChange = { frac -> onSeekTo((frac * track.durationMs).toLong()) },
+                            onValueChangeFinished = {
+                                onSeekTo((dragFraction * track.durationMs).toLong())
+                                isDraggingSlider = false
+                            },
                             colors = SliderDefaults.colors(
                                 thumbColor = tokens.accent,
                                 activeTrackColor = tokens.accent,

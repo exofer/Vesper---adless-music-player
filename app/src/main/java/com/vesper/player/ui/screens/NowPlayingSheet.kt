@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,7 +107,21 @@ fun NowPlayingSheet(
 
     val glowColor = track.paletteSeedColors.firstOrNull()?.let { Color(it) } ?: tokens.accent
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(track.id) {
+                var vDrag = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { vDrag = 0f },
+                    onVerticalDrag = { _, dragAmount -> vDrag += dragAmount },
+                    onDragEnd = {
+                        if (vDrag > 120f) onDismiss()
+                        else if (vDrag < -120f) onOpenFullScreenLyrics()
+                    }
+                )
+            }
+    ) {
         AmbientBackdrop(activeTrack = track)
 
         Column(
@@ -436,8 +451,12 @@ private fun WaveformScrubber(
     onSeekTo: (Long) -> Unit
 ) {
     val tokens = LocalVesperTokens.current
+    var isDragging by remember { mutableStateOf(false) }
+    var dragPositionMs by remember { mutableStateOf(positionMs) }
+
+    val displayedPositionMs = if (isDragging) dragPositionMs else positionMs
     val progress = if (durationMs > 0L) {
-        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        (displayedPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
@@ -455,11 +474,25 @@ private fun WaveformScrubber(
                     }
                 }
                 .pointerInput(durationMs) {
-                    detectHorizontalDragGestures { change, _ ->
-                        change.consume()
-                        val fraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        onSeekTo((fraction * durationMs).toLong())
-                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isDragging = true
+                            val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            dragPositionMs = (fraction * durationMs).toLong()
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val fraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            dragPositionMs = (fraction * durationMs).toLong()
+                        },
+                        onDragEnd = {
+                            onSeekTo(dragPositionMs)
+                            isDragging = false
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                        }
+                    )
                 }
         ) {
             val barCount = safePeaks.size
@@ -493,7 +526,7 @@ private fun WaveformScrubber(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = formatDuration(positionMs),
+                text = formatDuration(displayedPositionMs),
                 style = MaterialTheme.typography.labelMedium.tabular(),
                 color = tokens.textSecondary
             )

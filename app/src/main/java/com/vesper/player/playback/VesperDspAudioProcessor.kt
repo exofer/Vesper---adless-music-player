@@ -62,13 +62,6 @@ class VesperDspAudioProcessor @Inject constructor() : BaseAudioProcessor() {
         if (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) {
             throw UnhandledAudioFormatException(inputAudioFormat)
         }
-        val current = settings
-        val eqActive = current.eqEnabled && current.eqBandGainsDb.any { kotlin.math.abs(it) >= 0.05f }
-        val crossfeedActive = current.headphoneCrossfeed && inputAudioFormat.channelCount == 2
-        val preampActive = kotlin.math.abs(current.preampDb) >= 0.05f
-        if (!eqActive && !crossfeedActive && !preampActive) {
-            return AudioFormat.NOT_SET
-        }
         sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
         channelCount = inputAudioFormat.channelCount.coerceIn(1, 8)
         recomputeBiquadCoefficients()

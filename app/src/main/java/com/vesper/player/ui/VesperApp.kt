@@ -164,6 +164,8 @@ fun VesperApp(
                         isPlaying = uiState.isPlaying,
                         positionMs = uiState.playbackPositionMs,
                         onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipNext = viewModel::skipNext,
+                        onSkipPrevious = viewModel::skipPrevious,
                         onExpand = { viewModel.setNowPlayingExpanded(true) }
                     )
                 }

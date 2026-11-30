@@ -28,10 +28,12 @@ enum class SleepTimerOption(val label: String, val minutes: Int?) {
 
 enum class EqPreset(val label: String, val bandsDb: List<Float>) {
     FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
-    WARM_STUDIO("Warm Studio", listOf(2.5f, 2.0f, 1.2f, 0.4f, 0f, -0.4f, 0.2f, 0.8f, 1.4f, 1.0f)),
-    VOCAL_PRESENCE("Vocal Presence", listOf(-1.5f, -1.0f, -0.5f, 0.5f, 1.8f, 3.0f, 2.6f, 1.5f, 0.6f, 0f)),
-    BASS_SHELF("Bass Shelf", listOf(4.5f, 3.8f, 2.5f, 1.0f, 0f, 0f, 0f, 0.4f, 0.8f, 0.8f)),
-    TREBLE_AIR("Treble Air", listOf(0f, 0f, 0f, 0f, 0f, 0.6f, 1.5f, 2.8f, 3.6f, 4.0f)),
+    WARM_STUDIO("Warm Studio", listOf(3.0f, 2.4f, 1.5f, 0.5f, 0f, -0.5f, 0.4f, 1.2f, 1.8f, 1.4f)),
+    DEEP_BASS("Deep Bass", listOf(6.0f, 5.0f, 3.5f, 1.5f, 0f, -0.5f, 0f, 0.8f, 1.2f, 1.0f)),
+    VOCAL_ACOUSTIC("Vocal & Acoustic", listOf(-2.0f, -1.5f, -0.5f, 0.8f, 2.2f, 3.5f, 3.0f, 1.8f, 0.8f, 0.4f)),
+    V_SHAPE_CLUB("V-Shape", listOf(5.0f, 4.0f, 1.8f, -1.2f, -2.0f, -1.5f, 0.8f, 2.8f, 4.2f, 4.5f)),
+    LATE_NIGHT("Late Night", listOf(3.5f, 2.5f, 1.0f, 0f, 1.2f, 1.5f, 1.0f, 0.5f, 1.5f, 2.0f)),
+    TREBLE_AIR("Treble Air", listOf(-0.5f, 0f, 0f, 0f, 0.5f, 1.2f, 2.4f, 3.8f, 4.8f, 5.2f)),
     CUSTOM("Custom", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f))
 }
 
