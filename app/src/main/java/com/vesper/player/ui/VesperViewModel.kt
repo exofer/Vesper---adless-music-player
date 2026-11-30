@@ -7,11 +7,20 @@ import com.vesper.player.data.SampleLibrary
 import com.vesper.player.data.local.FolderDao
 import com.vesper.player.data.local.FolderEntity
 import com.vesper.player.data.local.LocalLibraryScanner
+import com.vesper.player.data.local.OfflineCacheManager
+import com.vesper.player.data.local.PlaylistDao
+import com.vesper.player.data.local.PlaylistEntity
 import com.vesper.player.data.local.TrackDao
 import com.vesper.player.data.local.toDomain
 import com.vesper.player.data.local.toEntity
 import com.vesper.player.data.preferences.AppearancePreferencesRepository
 import com.vesper.player.data.preferences.AudioPlaybackPreferencesRepository
+import com.vesper.player.data.preferences.ConnectionService
+import com.vesper.player.data.preferences.ConnectionState
+import com.vesper.player.data.preferences.ConnectionsRepository
+import com.vesper.player.data.remote.AccountlessStreamRepository
+import com.vesper.player.data.remote.LrclibLyricsRepository
+import com.vesper.player.data.remote.PlaylistImporterRepository
 import com.vesper.player.domain.model.AppearanceSettings
 import com.vesper.player.domain.model.Artist
 import com.vesper.player.domain.model.AudioDspSettings
@@ -27,6 +36,7 @@ import com.vesper.player.domain.model.SleepTimerOption
 import com.vesper.player.domain.model.ThemePreset
 import com.vesper.player.domain.model.Track
 import com.vesper.player.playback.PlaybackController
+import com.vesper.player.playback.PlaybackStateSnapshot
 import com.vesper.player.playback.VesperDspAudioProcessor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -54,8 +64,16 @@ data class VesperUiState(
     val selectedHomeFilter: HomeFilter = HomeFilter.ALL,
     val selectedSettingsCategory: SettingsCategory = SettingsCategory.ALL,
     val allTracks: List<Track> = SampleLibrary.tracks,
+    val remoteSearchResults: List<Track> = emptyList(),
+    val isSearchingRemote: Boolean = false,
     val artists: List<Artist> = SampleLibrary.artists,
     val musicFolders: List<FolderEntity> = emptyList(),
+    val playlists: List<PlaylistEntity> = emptyList(),
+    val connections: List<ConnectionState> = emptyList(),
+    val offlineCacheBytes: Long = 0L,
+    val isImportingPlaylist: Boolean = false,
+    val importStatusMessage: String? = null,
+    val isFetchingLyrics: Boolean = false,
     val currentTrack: Track? = SampleLibrary.tracks.firstOrNull(),
     val isPlaying: Boolean = false,
     val playbackPositionMs: Long = 48_000L,
@@ -63,7 +81,6 @@ data class VesperUiState(
     val isFullScreenLyricsOpen: Boolean = false,
     val isEqSheetOpen: Boolean = false,
     val isFocusMode: Boolean = false,
-    val connectedAccountsCount: Int = 0,
     val sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
     val sleepTimerRemainingSeconds: Int? = null,
     val isScanningFolder: Boolean = false,
@@ -73,6 +90,15 @@ data class VesperUiState(
     val activeArtistDetail: Artist? = null,
     val isConnectionsSheetOpen: Boolean = false
 ) {
+    val connectedAccountsCount: Int
+        get() = connections.count { it.isConnected }
+
+    val offlineCacheMbText: String
+        get() {
+            val mb = offlineCacheBytes / (1024f * 1024f)
+            return if (mb < 1f && offlineCacheBytes > 0L) "< 1 MB" else "${mb.toInt()} MB"
+        }
+
     val sleepTimerRemainingMinutes: Int?
         get() = when {
             sleepTimerOption == SleepTimerOption.END_OF_TRACK -> -1
@@ -110,17 +136,42 @@ private data class LocalEphemeralState(
     val sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF,
     val sleepTimerRemainingSeconds: Int? = null,
     val isScanningFolder: Boolean = false,
+    val remoteSearchResults: List<Track> = emptyList(),
+    val isSearchingRemote: Boolean = false,
+    val isImportingPlaylist: Boolean = false,
+    val importStatusMessage: String? = null,
+    val isFetchingLyrics: Boolean = false,
     val activeArtistDetail: Artist? = null,
     val isConnectionsSheetOpen: Boolean = false
+)
+
+private data class PrefsBundle(
+    val appearance: AppearanceSettings,
+    val dsp: AudioDspSettings,
+    val behavior: PlaybackAndBehaviorSettings,
+    val connections: List<ConnectionState>
+)
+
+private data class DataBundle(
+    val tracks: List<Track>,
+    val folders: List<FolderEntity>,
+    val playlists: List<PlaylistEntity>,
+    val cacheBytes: Long
 )
 
 @HiltViewModel
 class VesperViewModel @Inject constructor(
     private val appearanceRepository: AppearancePreferencesRepository,
     private val audioPrefsRepository: AudioPlaybackPreferencesRepository,
+    private val connectionsRepository: ConnectionsRepository,
     private val trackDao: TrackDao,
     private val folderDao: FolderDao,
+    private val playlistDao: PlaylistDao,
     private val localScanner: LocalLibraryScanner,
+    private val streamRepository: AccountlessStreamRepository,
+    private val playlistImporter: PlaylistImporterRepository,
+    private val lyricsRepository: LrclibLyricsRepository,
+    private val offlineCacheManager: OfflineCacheManager,
     private val playbackController: PlaybackController,
     private val dspProcessor: VesperDspAudioProcessor
 ) : ViewModel() {
@@ -132,35 +183,42 @@ class VesperViewModel @Inject constructor(
         if (entities.isEmpty()) SampleLibrary.tracks else entities.map { it.toDomain() }
     }
 
-    val uiState: StateFlow<VesperUiState> = combine(
-        _local,
-        tracksFlow,
-        folderDao.observeFolders(),
+    private val prefsFlow = combine(
         appearanceRepository.appearanceSettings,
         audioPrefsRepository.dspSettings,
         audioPrefsRepository.behaviorSettings,
-        playbackController.snapshot
-    ) { args ->
-        val local = args[0] as LocalEphemeralState
-        @Suppress("UNCHECKED_CAST")
-        val tracks = args[1] as List<Track>
-        @Suppress("UNCHECKED_CAST")
-        val folders = args[2] as List<FolderEntity>
-        val appearance = args[3] as AppearanceSettings
-        val dsp = args[4] as AudioDspSettings
-        val behavior = args[5] as PlaybackAndBehaviorSettings
-        val playerSnap = args[6] as com.vesper.player.playback.PlaybackStateSnapshot
+        connectionsRepository.connections
+    ) { appearance, dsp, behavior, connections ->
+        PrefsBundle(appearance, dsp, behavior, connections)
+    }
 
+    private val dataFlow = combine(
+        tracksFlow,
+        folderDao.observeFolders(),
+        playlistDao.observePlaylists(),
+        offlineCacheManager.cacheBytes
+    ) { tracks, folders, playlists, cacheBytes ->
+        DataBundle(tracks, folders, playlists, cacheBytes)
+    }
+
+    val uiState: StateFlow<VesperUiState> = combine(
+        _local,
+        prefsFlow,
+        dataFlow,
+        playbackController.snapshot
+    ) { local, prefs, data, playerSnap ->
+        val allKnownTracks = (data.tracks + local.remoteSearchResults).distinctBy { it.id }
         val effectiveTrackId = if (playerSnap.usingRealPlayer && playerSnap.activeTrackId != null) {
             playerSnap.activeTrackId
         } else {
             local.currentTrackId
         }
-        val currentTrack = tracks.firstOrNull { it.id == effectiveTrackId } ?: tracks.firstOrNull()
+        val currentTrack = allKnownTracks.firstOrNull { it.id == effectiveTrackId }
+            ?: data.tracks.firstOrNull()
         val effectiveIsPlaying = if (playerSnap.usingRealPlayer) playerSnap.isPlaying else local.isPlaying
         val effectivePosition = if (playerSnap.usingRealPlayer) playerSnap.positionMs else local.playbackPositionMs
 
-        val derivedArtists = tracks
+        val derivedArtists = data.tracks
             .groupBy { it.artist }
             .map { (name, artistTracks) ->
                 Artist(
@@ -177,9 +235,17 @@ class VesperViewModel @Inject constructor(
             selectedTab = local.selectedTab,
             selectedHomeFilter = local.selectedHomeFilter,
             selectedSettingsCategory = local.selectedSettingsCategory,
-            allTracks = tracks,
+            allTracks = data.tracks,
+            remoteSearchResults = local.remoteSearchResults,
+            isSearchingRemote = local.isSearchingRemote,
             artists = if (derivedArtists.isNotEmpty()) derivedArtists else SampleLibrary.artists,
-            musicFolders = folders,
+            musicFolders = data.folders,
+            playlists = data.playlists,
+            connections = prefs.connections,
+            offlineCacheBytes = data.cacheBytes,
+            isImportingPlaylist = local.isImportingPlaylist,
+            importStatusMessage = local.importStatusMessage,
+            isFetchingLyrics = local.isFetchingLyrics,
             currentTrack = currentTrack,
             isPlaying = effectiveIsPlaying,
             playbackPositionMs = effectivePosition,
@@ -190,9 +256,9 @@ class VesperViewModel @Inject constructor(
             sleepTimerOption = local.sleepTimerOption,
             sleepTimerRemainingSeconds = local.sleepTimerRemainingSeconds,
             isScanningFolder = local.isScanningFolder,
-            appearance = appearance,
-            dsp = dsp,
-            behavior = behavior,
+            appearance = prefs.appearance,
+            dsp = prefs.dsp,
+            behavior = prefs.behavior,
             activeArtistDetail = local.activeArtistDetail,
             isConnectionsSheetOpen = local.isConnectionsSheetOpen
         )
@@ -286,17 +352,44 @@ class VesperViewModel @Inject constructor(
     }
 
     fun playTrack(track: Track) {
-        val tracks = uiState.value.allTracks
-        playbackController.playQueue(tracks, track.id)
-        _local.update {
-            it.copy(
-                currentTrackId = track.id,
-                isPlaying = true,
-                playbackPositionMs = 0L
-            )
-        }
         viewModelScope.launch {
-            trackDao.markPlayed(track.id, System.currentTimeMillis())
+            // Prefer cached local file if present, else existing mediaUri, else resolve stream URL via NewPipeExtractor
+            val playableTrack = when {
+                !track.localCachePath.isNullOrBlank() -> track.copy(mediaUri = "file://${track.localCachePath}")
+                !track.mediaUri.isNullOrBlank() -> track
+                !track.sourceUrl.isNullOrBlank() -> {
+                    val resolved = streamRepository.resolvePlayableStream(track)
+                    if (resolved != null) {
+                        track.copy(
+                            mediaUri = resolved.streamUrl,
+                            codec = resolved.codec,
+                            bitrateKbps = resolved.bitrateKbps ?: track.bitrateKbps
+                        )
+                    } else {
+                        track
+                    }
+                }
+                else -> track
+            }
+
+            // Persist streamed track into Room so Recently Played & Lyrics work seamlessly
+            trackDao.upsertTracks(listOf(playableTrack.toEntity()))
+            trackDao.markPlayed(playableTrack.id, System.currentTimeMillis())
+
+            val queue = (uiState.value.allTracks + playableTrack).distinctBy { it.id }
+            playbackController.playQueue(queue, playableTrack.id)
+
+            _local.update {
+                it.copy(
+                    currentTrackId = playableTrack.id,
+                    isPlaying = true,
+                    playbackPositionMs = 0L
+                )
+            }
+
+            if (playableTrack.syncedLyrics.isEmpty()) {
+                fetchLyricsForTrack(playableTrack)
+            }
         }
     }
 
@@ -335,9 +428,10 @@ class VesperViewModel @Inject constructor(
     }
 
     fun toggleFavorite(trackId: String) {
-        val track = uiState.value.allTracks.firstOrNull { it.id == trackId } ?: return
+        val track = (uiState.value.allTracks + uiState.value.remoteSearchResults)
+            .firstOrNull { it.id == trackId } ?: return
         viewModelScope.launch {
-            trackDao.setFavorite(trackId, !track.isFavorite)
+            trackDao.upsertTracks(listOf(track.copy(isFavorite = !track.isFavorite).toEntity()))
         }
     }
 
@@ -359,6 +453,21 @@ class VesperViewModel @Inject constructor(
 
     fun setFullScreenLyricsOpen(open: Boolean) {
         _local.update { it.copy(isFullScreenLyricsOpen = open) }
+        if (open) {
+            uiState.value.currentTrack?.let { track ->
+                if (track.syncedLyrics.isEmpty()) {
+                    fetchLyricsForTrack(track)
+                }
+            }
+        }
+    }
+
+    private fun fetchLyricsForTrack(track: Track) {
+        viewModelScope.launch {
+            _local.update { it.copy(isFetchingLyrics = true) }
+            lyricsRepository.fetchAndCacheLyrics(track)
+            _local.update { it.copy(isFetchingLyrics = false) }
+        }
     }
 
     fun setEqSheetOpen(open: Boolean) {
@@ -381,14 +490,75 @@ class VesperViewModel @Inject constructor(
         _local.update { it.copy(isConnectionsSheetOpen = open) }
     }
 
+    // Accountless Remote Search (YouTube Music & SoundCloud via NewPipeExtractor)
+    fun searchRemote(query: String, source: AudioSourceType?) {
+        if (query.isBlank()) {
+            _local.update { it.copy(remoteSearchResults = emptyList(), isSearchingRemote = false) }
+            return
+        }
+        viewModelScope.launch {
+            _local.update { it.copy(isSearchingRemote = true) }
+            val results = streamRepository.searchTracks(query, source)
+            _local.update { it.copy(remoteSearchResults = results, isSearchingRemote = false) }
+        }
+    }
+
+    // Playlist URL Importer (Spotify, YouTube Music, SoundCloud)
+    fun importPlaylistUrl(url: String) {
+        viewModelScope.launch {
+            _local.update { it.copy(isImportingPlaylist = true, importStatusMessage = null) }
+            val result = playlistImporter.importFromUrl(url)
+            _local.update {
+                it.copy(
+                    isImportingPlaylist = false,
+                    importStatusMessage = result.fold(
+                        onSuccess = { res -> "Imported ${res.importedCount} tracks from ${res.playlistName}" },
+                        onFailure = { err -> err.message ?: "Import failed" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun clearImportStatus() {
+        _local.update { it.copy(importStatusMessage = null) }
+    }
+
+    // Offline Cache
+    fun cacheTrackOffline(track: Track) {
+        viewModelScope.launch {
+            val behavior = uiState.value.behavior
+            offlineCacheManager.cacheTrackOffline(
+                track = track,
+                wifiOnly = behavior.wifiOnlyDownloads,
+                limitGb = behavior.offlineCacheLimitGb
+            )
+        }
+    }
+
+    fun clearOfflineCache() {
+        viewModelScope.launch {
+            offlineCacheManager.clearCache()
+        }
+    }
+
+    // Optional Connections
+    fun connectService(service: ConnectionService, credential: String) {
+        viewModelScope.launch {
+            connectionsRepository.connect(service, credential)
+        }
+    }
+
+    fun signOutService(service: ConnectionService) {
+        viewModelScope.launch {
+            connectionsRepository.signOutAndClear(service)
+        }
+    }
+
     // Sleep Timer
     fun setSleepTimer(option: SleepTimerOption) {
         sleepTimerJob?.cancel()
-        if (option == SleepTimerOption.OFF) {
-            _local.update { it.copy(sleepTimerOption = option, sleepTimerRemainingSeconds = null) }
-            return
-        }
-        if (option == SleepTimerOption.END_OF_TRACK) {
+        if (option == SleepTimerOption.OFF || option == SleepTimerOption.END_OF_TRACK) {
             _local.update { it.copy(sleepTimerOption = option, sleepTimerRemainingSeconds = null) }
             return
         }
@@ -433,116 +603,35 @@ class VesperViewModel @Inject constructor(
         }
     }
 
-    fun removeMusicFolder(treeUri: String) {
-        viewModelScope.launch {
-            folderDao.deleteFolder(treeUri)
-        }
-    }
-
     // Appearance Preferences
-    fun setThemePreset(preset: ThemePreset) = viewModelScope.launch {
-        appearanceRepository.setThemePreset(preset)
-    }
-
-    fun setBlurIntensityDp(value: Float) = viewModelScope.launch {
-        appearanceRepository.setBlurIntensityDp(value)
-    }
-
-    fun setSurfaceTintOpacity(value: Float) = viewModelScope.launch {
-        appearanceRepository.setSurfaceTintOpacity(value)
-    }
-
-    fun setGrainOpacity(value: Float) = viewModelScope.launch {
-        appearanceRepository.setGrainOpacity(value)
-    }
-
-    fun setSpecularRimBrightness(value: Float) = viewModelScope.launch {
-        appearanceRepository.setSpecularRimBrightness(value)
-    }
-
-    fun setArtworkCornerRadiusDp(value: Float) = viewModelScope.launch {
-        appearanceRepository.setArtworkCornerRadiusDp(value)
-    }
-
-    fun setReduceMotion(enabled: Boolean) = viewModelScope.launch {
-        appearanceRepository.setReduceMotion(enabled)
-    }
-
-    fun setPureOledBlack(enabled: Boolean) = viewModelScope.launch {
-        appearanceRepository.setPureOledBlack(enabled)
-    }
+    fun setThemePreset(preset: ThemePreset) = viewModelScope.launch { appearanceRepository.setThemePreset(preset) }
+    fun setBlurIntensityDp(value: Float) = viewModelScope.launch { appearanceRepository.setBlurIntensityDp(value) }
+    fun setSurfaceTintOpacity(value: Float) = viewModelScope.launch { appearanceRepository.setSurfaceTintOpacity(value) }
+    fun setGrainOpacity(value: Float) = viewModelScope.launch { appearanceRepository.setGrainOpacity(value) }
+    fun setSpecularRimBrightness(value: Float) = viewModelScope.launch { appearanceRepository.setSpecularRimBrightness(value) }
+    fun setArtworkCornerRadiusDp(value: Float) = viewModelScope.launch { appearanceRepository.setArtworkCornerRadiusDp(value) }
+    fun setReduceMotion(enabled: Boolean) = viewModelScope.launch { appearanceRepository.setReduceMotion(enabled) }
+    fun setPureOledBlack(enabled: Boolean) = viewModelScope.launch { appearanceRepository.setPureOledBlack(enabled) }
 
     // Audio & DSP Preferences
-    fun setDirectFloatPcm(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setDirectFloatPcm(enabled)
-    }
-
-    fun setGaplessPlayback(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setGaplessPlayback(enabled)
-    }
-
-    fun setCrossfadeSeconds(seconds: Float) = viewModelScope.launch {
-        audioPrefsRepository.setCrossfadeSeconds(seconds)
-    }
-
-    fun setReplayGainMode(mode: ReplayGainMode) = viewModelScope.launch {
-        audioPrefsRepository.setReplayGainMode(mode)
-    }
-
-    fun setHeadphoneCrossfeed(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setHeadphoneCrossfeed(enabled)
-    }
-
-    fun setSoftLimiterEnabled(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setSoftLimiterEnabled(enabled)
-    }
-
-    fun setEqEnabled(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setEqEnabled(enabled)
-    }
-
-    fun setPreampDb(db: Float) = viewModelScope.launch {
-        audioPrefsRepository.setPreampDb(db)
-    }
-
-    fun selectEqPreset(preset: EqPreset) = viewModelScope.launch {
-        audioPrefsRepository.selectEqPreset(preset)
-    }
-
-    fun setEqBandGain(index: Int, gainDb: Float) = viewModelScope.launch {
-        audioPrefsRepository.setEqBandGain(index, gainDb)
-    }
+    fun setDirectFloatPcm(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setDirectFloatPcm(enabled) }
+    fun setGaplessPlayback(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setGaplessPlayback(enabled) }
+    fun setCrossfadeSeconds(seconds: Float) = viewModelScope.launch { audioPrefsRepository.setCrossfadeSeconds(seconds) }
+    fun setReplayGainMode(mode: ReplayGainMode) = viewModelScope.launch { audioPrefsRepository.setReplayGainMode(mode) }
+    fun setHeadphoneCrossfeed(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setHeadphoneCrossfeed(enabled) }
+    fun setSoftLimiterEnabled(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setSoftLimiterEnabled(enabled) }
+    fun setEqEnabled(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setEqEnabled(enabled) }
+    fun setPreampDb(db: Float) = viewModelScope.launch { audioPrefsRepository.setPreampDb(db) }
+    fun selectEqPreset(preset: EqPreset) = viewModelScope.launch { audioPrefsRepository.selectEqPreset(preset) }
+    fun setEqBandGain(index: Int, gainDb: Float) = viewModelScope.launch { audioPrefsRepository.setEqBandGain(index, gainDb) }
 
     // Playback, Storage, Lyrics & Gestures Preferences
-    fun setAutoplayQueue(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setAutoplayQueue(enabled)
-    }
-
-    fun setAudioFocusBehavior(behavior: AudioFocusBehavior) = viewModelScope.launch {
-        audioPrefsRepository.setAudioFocusBehavior(behavior)
-    }
-
-    fun setOfflineCacheLimitGb(gb: Int) = viewModelScope.launch {
-        audioPrefsRepository.setOfflineCacheLimitGb(gb)
-    }
-
-    fun setWifiOnlyDownloads(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setWifiOnlyDownloads(enabled)
-    }
-
-    fun setSwipeArtworkToSkip(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setSwipeArtworkToSkip(enabled)
-    }
-
-    fun setDoubleTapArtworkToFavorite(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setDoubleTapArtworkToFavorite(enabled)
-    }
-
-    fun setBlurInactiveLyricsLines(enabled: Boolean) = viewModelScope.launch {
-        audioPrefsRepository.setBlurInactiveLyricsLines(enabled)
-    }
-
-    fun setLyricsTextSize(size: LyricsTextSize) = viewModelScope.launch {
-        audioPrefsRepository.setLyricsTextSize(size)
-    }
+    fun setAutoplayQueue(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setAutoplayQueue(enabled) }
+    fun setAudioFocusBehavior(behavior: AudioFocusBehavior) = viewModelScope.launch { audioPrefsRepository.setAudioFocusBehavior(behavior) }
+    fun setOfflineCacheLimitGb(gb: Int) = viewModelScope.launch { audioPrefsRepository.setOfflineCacheLimitGb(gb) }
+    fun setWifiOnlyDownloads(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setWifiOnlyDownloads(enabled) }
+    fun setSwipeArtworkToSkip(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setSwipeArtworkToSkip(enabled) }
+    fun setDoubleTapArtworkToFavorite(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setDoubleTapArtworkToFavorite(enabled) }
+    fun setBlurInactiveLyricsLines(enabled: Boolean) = viewModelScope.launch { audioPrefsRepository.setBlurInactiveLyricsLines(enabled) }
+    fun setLyricsTextSize(size: LyricsTextSize) = viewModelScope.launch { audioPrefsRepository.setLyricsTextSize(size) }
 }

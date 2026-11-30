@@ -12,13 +12,14 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
 @Database(
-    entities = [TrackEntity::class, FolderEntity::class],
-    version = 1,
+    entities = [TrackEntity::class, FolderEntity::class, PlaylistEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class VesperDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun folderDao(): FolderDao
+    abstract fun playlistDao(): PlaylistDao
 }
 
 @Module
@@ -40,4 +41,7 @@ object DatabaseModule {
 
     @Provides
     fun provideFolderDao(db: VesperDatabase): FolderDao = db.folderDao()
+
+    @Provides
+    fun providePlaylistDao(db: VesperDatabase): PlaylistDao = db.playlistDao()
 }

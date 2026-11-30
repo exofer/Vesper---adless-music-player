@@ -23,17 +23,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +51,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import com.vesper.player.data.local.FolderEntity
+import com.vesper.player.data.local.PlaylistEntity
+import com.vesper.player.data.local.decodeTrackIdsJson
+import com.vesper.player.data.preferences.ConnectionService
+import com.vesper.player.data.preferences.ConnectionState
 import com.vesper.player.domain.model.Artist
 import com.vesper.player.domain.model.AudioSourceType
 import com.vesper.player.domain.model.Track
@@ -51,12 +62,21 @@ import com.vesper.player.ui.components.VesperGlassSurface
 import com.vesper.player.ui.theme.LocalVesperTokens
 import com.vesper.player.ui.theme.VesperSpacing
 import com.vesper.player.ui.theme.tabular
+import kotlinx.coroutines.delay
 
 @Composable
 fun SearchScreen(
     allTracks: List<Track>,
+    remoteResults: List<Track>,
+    isSearchingRemote: Boolean,
+    isImportingPlaylist: Boolean,
+    importStatusMessage: String?,
     currentTrackId: String?,
     listState: LazyListState,
+    onSearchRemote: (String, AudioSourceType?) -> Unit,
+    onImportPlaylistUrl: (String) -> Unit,
+    onClearImportStatus: () -> Unit,
+    onCacheTrackOffline: (Track) -> Unit,
     onPlayTrack: (Track) -> Unit,
     onToggleFavorite: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -64,8 +84,20 @@ fun SearchScreen(
     val tokens = LocalVesperTokens.current
     var query by remember { mutableStateOf("") }
     var selectedSource by remember { mutableStateOf<AudioSourceType?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var playlistUrlInput by remember { mutableStateOf("") }
 
-    val results = remember(query, selectedSource, allTracks) {
+    // Debounced accountless NewPipeExtractor search
+    LaunchedEffect(query, selectedSource) {
+        if (query.trim().length >= 2 && selectedSource != AudioSourceType.LOCAL) {
+            delay(450L)
+            onSearchRemote(query.trim(), selectedSource)
+        } else if (query.isBlank()) {
+            onSearchRemote("", selectedSource)
+        }
+    }
+
+    val localResults = remember(query, selectedSource, allTracks) {
         allTracks.filter { track ->
             val matchesSource = selectedSource == null || track.sourceType == selectedSource
             val matchesQuery = query.isBlank() ||
@@ -73,6 +105,14 @@ fun SearchScreen(
                 track.artist.contains(query, ignoreCase = true) ||
                 track.album.contains(query, ignoreCase = true)
             matchesSource && matchesQuery
+        }
+    }
+
+    val combinedResults = remember(localResults, remoteResults, selectedSource) {
+        if (selectedSource == AudioSourceType.LOCAL) {
+            localResults
+        } else {
+            (localResults + remoteResults).distinctBy { it.id }
         }
     }
 
@@ -116,7 +156,7 @@ fun SearchScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Tracks, artists, albums",
+                                text = "Local, YouTube Music, SoundCloud",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = tokens.textTertiary
                             )
@@ -128,6 +168,13 @@ fun SearchScreen(
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = tokens.textPrimary),
                             cursorBrush = SolidColor(tokens.accent),
                             modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (isSearchingRemote) {
+                        CircularProgressIndicator(
+                            color = tokens.accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -176,6 +223,10 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = VesperSpacing.lg)
+                    .clickable {
+                        onClearImportStatus()
+                        showImportDialog = true
+                    }
             ) {
                 Row(
                     modifier = Modifier
@@ -184,37 +235,107 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(VesperSpacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Link,
-                        contentDescription = null,
-                        tint = tokens.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (isImportingPlaylist) {
+                        CircularProgressIndicator(
+                            color = tokens.accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = null,
+                            tint = tokens.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Import Playlist URL",
+                            text = if (isImportingPlaylist) "Importing playlist..." else "Import Playlist URL",
                             style = MaterialTheme.typography.titleMedium,
                             color = tokens.textPrimary
                         )
                         Text(
-                            text = "Spotify, YouTube Music, or SoundCloud link (Milestone 3)",
+                            text = importStatusMessage ?: "Public Spotify, YouTube Music, or SoundCloud link",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary
+                            color = if (importStatusMessage != null) tokens.accent else tokens.textSecondary
                         )
                     }
                 }
             }
         }
 
-        items(results, key = { "search_${it.id}" }) { track ->
-            TrackRowItem(
-                track = track,
-                isActive = track.id == currentTrackId,
-                onClick = { onPlayTrack(track) },
-                onToggleFavorite = { onToggleFavorite(track.id) },
-                modifier = Modifier.padding(horizontal = VesperSpacing.lg)
-            )
+        items(combinedResults, key = { "search_${it.id}" }) { track ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = VesperSpacing.lg),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TrackRowItem(
+                    track = track,
+                    isActive = track.id == currentTrackId,
+                    onClick = { onPlayTrack(track) },
+                    onToggleFavorite = { onToggleFavorite(track.id) },
+                    modifier = Modifier.weight(1f)
+                )
+                if (track.sourceType != AudioSourceType.LOCAL && track.sourceUrl != null) {
+                    IconButton(
+                        onClick = { onCacheTrackOffline(track) },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (track.localCachePath != null) {
+                                Icons.Rounded.DownloadDone
+                            } else {
+                                Icons.Rounded.Download
+                            },
+                            contentDescription = "Cache offline",
+                            tint = if (track.localCachePath != null) tokens.accent else tokens.textTertiary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            containerColor = tokens.glassElevatedTint,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = { Text("Import Playlist URL") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                    Text("Paste a public Spotify, YouTube Music, or SoundCloud playlist URL.")
+                    OutlinedTextField(
+                        value = playlistUrlInput,
+                        onValueChange = { playlistUrlInput = it },
+                        singleLine = true,
+                        placeholder = { Text("https://...") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onImportPlaylistUrl(playlistUrlInput)
+                        playlistUrlInput = ""
+                        showImportDialog = false
+                    }
+                ) {
+                    Text("Import", color = tokens.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
+                    Text("Cancel", color = tokens.textSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -222,6 +343,8 @@ fun SearchScreen(
 fun LibraryScreen(
     allTracks: List<Track>,
     musicFolders: List<FolderEntity>,
+    playlists: List<PlaylistEntity>,
+    offlineCacheMbText: String,
     isScanningFolder: Boolean,
     currentTrackId: String?,
     listState: LazyListState,
@@ -265,7 +388,7 @@ fun LibraryScreen(
                 )
                 VesperGlassSurface(shape = RoundedCornerShape(50)) {
                     Text(
-                        text = "${musicFolders.size} folders",
+                        text = "Offline: $offlineCacheMbText",
                         style = MaterialTheme.typography.labelMedium.tabular(),
                         color = tokens.textSecondary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -336,43 +459,83 @@ fun LibraryScreen(
             }
         }
 
-        if (selectedSegment == "Folders") {
-            items(musicFolders, key = { it.treeUri }) { folder ->
-                VesperGlassSurface(
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = VesperSpacing.lg)
-                ) {
-                    Row(
+        when (selectedSegment) {
+            "Folders" -> {
+                items(musicFolders, key = { it.treeUri }) { folder ->
+                    VesperGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = VesperSpacing.lg, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = VesperSpacing.lg)
                     ) {
-                        Text(
-                            text = folder.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = tokens.textPrimary
-                        )
-                        Text(
-                            text = "${folder.trackCount} tracks",
-                            style = MaterialTheme.typography.labelMedium.tabular(),
-                            color = tokens.accent
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = VesperSpacing.lg, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = folder.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = "${folder.trackCount} tracks",
+                                style = MaterialTheme.typography.labelMedium.tabular(),
+                                color = tokens.accent
+                            )
+                        }
                     }
                 }
             }
-        } else {
-            items(allTracks, key = { "lib_tab_${it.id}" }) { track ->
-                TrackRowItem(
-                    track = track,
-                    isActive = track.id == currentTrackId,
-                    onClick = { onPlayTrack(track) },
-                    onToggleFavorite = { onToggleFavorite(track.id) },
-                    modifier = Modifier.padding(horizontal = VesperSpacing.lg)
-                )
+            "Playlists" -> {
+                items(playlists, key = { it.id }) { playlist ->
+                    val count = decodeTrackIdsJson(playlist.trackIdsJson).size
+                    VesperGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = VesperSpacing.lg)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = VesperSpacing.lg, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = playlist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = playlist.sourceLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            Text(
+                                text = "$count tracks",
+                                style = MaterialTheme.typography.labelMedium.tabular(),
+                                color = tokens.accent
+                            )
+                        }
+                    }
+                }
+            }
+            else -> {
+                items(allTracks, key = { "lib_tab_${it.id}" }) { track ->
+                    TrackRowItem(
+                        track = track,
+                        isActive = track.id == currentTrackId,
+                        onClick = { onPlayTrack(track) },
+                        onToggleFavorite = { onToggleFavorite(track.id) },
+                        modifier = Modifier.padding(horizontal = VesperSpacing.lg)
+                    )
+                }
             }
         }
     }
@@ -496,15 +659,14 @@ fun ArtistDetailModal(
 
 @Composable
 fun ConnectionsSheet(
+    connections: List<ConnectionState>,
+    onConnect: (ConnectionService, String) -> Unit,
+    onSignOut: (ConnectionService) -> Unit,
     onDismiss: () -> Unit
 ) {
     val tokens = LocalVesperTokens.current
-    val services = listOf(
-        "YouTube Music" to "Accountless stream extraction active",
-        "SoundCloud" to "Accountless stream extraction active",
-        "Spotify" to "Public playlist link import ready",
-        "Last.fm / ListenBrainz" to "Optional scrobbling disconnected"
-    )
+    var editingService by remember { mutableStateOf<ConnectionService?>(null) }
+    var credentialInput by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -523,33 +685,104 @@ fun ConnectionsSheet(
                 color = tokens.textPrimary
             )
             Text(
-                text = "Vesper runs 100% accountless by default. Connect a service only if you want private library sync or scrobbling.",
+                text = "Vesper runs 100% accountless by default. Connect a token only if you want private sync or scrobbling.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textSecondary
             )
-            services.forEach { (name, status) ->
+            connections.forEach { item ->
                 VesperGlassSurface(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(VesperSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(VesperSpacing.md),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = tokens.textPrimary
-                        )
-                        Text(
-                            text = status,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = item.service.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = if (item.isConnected) {
+                                    "Connected (${item.accountLabel})"
+                                } else {
+                                    item.service.hint
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (item.isConnected) tokens.accent else tokens.textSecondary
+                            )
+                        }
+
+                        if (item.isConnected) {
+                            Text(
+                                text = "Sign Out & Clear Session",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.textSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSignOut(item.service) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "Connect",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        credentialInput = ""
+                                        editingService = item.service
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
             Spacer(modifier = Modifier.height(VesperSpacing.lg))
         }
+    }
+
+    editingService?.let { service ->
+        AlertDialog(
+            onDismissRequest = { editingService = null },
+            containerColor = tokens.glassElevatedTint,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = { Text("Connect ${service.label}") },
+            text = {
+                OutlinedTextField(
+                    value = credentialInput,
+                    onValueChange = { credentialInput = it },
+                    singleLine = true,
+                    placeholder = { Text(service.hint) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onConnect(service, credentialInput)
+                        editingService = null
+                    }
+                ) {
+                    Text("Save", color = tokens.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingService = null }) {
+                    Text("Cancel", color = tokens.textSecondary)
+                }
+            }
+        )
     }
 }

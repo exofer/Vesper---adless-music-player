@@ -78,6 +78,8 @@ fun SettingsScreen(
     onAutoplayChange: (Boolean) -> Unit,
     onAudioFocusChange: (AudioFocusBehavior) -> Unit,
     onRescanFolders: () -> Unit,
+    offlineCacheMbText: String,
+    onClearOfflineCache: () -> Unit,
     onCacheLimitChange: (Int) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onSwipeToSkipChange: (Boolean) -> Unit,
@@ -404,6 +406,34 @@ fun SettingsScreen(
                             checked = behavior.wifiOnlyDownloads,
                             onCheckedChange = onWifiOnlyChange
                         )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onClearOfflineCache)
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Offline Audio Cache",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "$offlineCacheMbText used",
+                                    style = MaterialTheme.typography.bodyMedium.tabular(),
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            Text(
+                                text = "Clear Cache",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.accent
+                            )
+                        }
                     }
                 }
             }

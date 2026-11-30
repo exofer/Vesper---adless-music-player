@@ -23,6 +23,8 @@ data class TrackEntity(
     val durationMs: Long,
     val artworkUrl: String?,
     val mediaUri: String?,
+    val sourceUrl: String?,
+    val localCachePath: String?,
     val codec: String,
     val sampleRateHz: Int?,
     val bitDepth: Int?,
@@ -46,13 +48,30 @@ data class FolderEntity(
     val lastScannedEpochMs: Long
 )
 
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val sourceLabel: String,
+    val trackIdsJson: String,
+    val createdEpochMs: Long
+)
+
 @Serializable
-private data class SerializableLyricLine(
+data class SerializableLyricLine(
     val timestampMs: Long,
     val text: String
 )
 
 private val dbJson = Json { ignoreUnknownKeys = true }
+
+fun encodeLyricsJson(lines: List<LyricLine>): String =
+    dbJson.encodeToString(lines.map { SerializableLyricLine(it.timestampMs, it.text) })
+
+fun encodeTrackIdsJson(ids: List<String>): String = dbJson.encodeToString(ids)
+
+fun decodeTrackIdsJson(json: String): List<String> =
+    runCatching { dbJson.decodeFromString<List<String>>(json) }.getOrDefault(emptyList())
 
 fun TrackEntity.toDomain(): Track = Track(
     id = id,
@@ -62,6 +81,8 @@ fun TrackEntity.toDomain(): Track = Track(
     durationMs = durationMs,
     artworkUrl = artworkUrl,
     mediaUri = mediaUri,
+    sourceUrl = sourceUrl,
+    localCachePath = localCachePath,
     codec = codec,
     sampleRateHz = sampleRateHz,
     bitDepth = bitDepth,
@@ -90,6 +111,8 @@ fun Track.toEntity(): TrackEntity = TrackEntity(
     durationMs = durationMs,
     artworkUrl = artworkUrl,
     mediaUri = mediaUri,
+    sourceUrl = sourceUrl,
+    localCachePath = localCachePath,
     codec = codec,
     sampleRateHz = sampleRateHz,
     bitDepth = bitDepth,
@@ -102,9 +125,7 @@ fun Track.toEntity(): TrackEntity = TrackEntity(
     playCount = playCount,
     paletteSeedsJson = dbJson.encodeToString(paletteSeedColors),
     waveformJson = dbJson.encodeToString(waveformPeaks),
-    syncedLyricsJson = dbJson.encodeToString(
-        syncedLyrics.map { SerializableLyricLine(it.timestampMs, it.text) }
-    )
+    syncedLyricsJson = encodeLyricsJson(syncedLyrics)
 )
 
 @Dao
@@ -124,11 +145,17 @@ interface TrackDao {
     @Query("UPDATE tracks SET lastPlayedEpochMs = :epochMs, playCount = playCount + 1 WHERE id = :trackId")
     suspend fun markPlayed(trackId: String, epochMs: Long)
 
+    @Query("UPDATE tracks SET syncedLyricsJson = :lyricsJson WHERE id = :trackId")
+    suspend fun updateSyncedLyrics(trackId: String, lyricsJson: String)
+
+    @Query("UPDATE tracks SET localCachePath = :cachePath WHERE id = :trackId")
+    suspend fun updateLocalCachePath(trackId: String, cachePath: String?)
+
+    @Query("UPDATE tracks SET localCachePath = NULL")
+    suspend fun clearAllLocalCachePaths()
+
     @Query("UPDATE tracks SET lastPlayedEpochMs = NULL")
     suspend fun clearRecentlyPlayed()
-
-    @Query("DELETE FROM tracks WHERE mediaUri IS NOT NULL AND sourceType = 'LOCAL'")
-    suspend fun deleteScannedLocalTracks()
 }
 
 @Dao
@@ -141,4 +168,16 @@ interface FolderDao {
 
     @Query("DELETE FROM music_folders WHERE treeUri = :treeUri")
     suspend fun deleteFolder(treeUri: String)
+}
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY createdEpochMs DESC")
+    fun observePlaylists(): Flow<List<PlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlaylist(playlist: PlaylistEntity)
+
+    @Query("DELETE FROM playlists WHERE id = :playlistId")
+    suspend fun deletePlaylist(playlistId: String)
 }

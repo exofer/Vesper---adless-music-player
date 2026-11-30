@@ -73,8 +73,16 @@ fun VesperApp(
 
                 VesperTab.SEARCH -> SearchScreen(
                     allTracks = uiState.allTracks,
+                    remoteResults = uiState.remoteSearchResults,
+                    isSearchingRemote = uiState.isSearchingRemote,
+                    isImportingPlaylist = uiState.isImportingPlaylist,
+                    importStatusMessage = uiState.importStatusMessage,
                     currentTrackId = uiState.currentTrack?.id,
                     listState = searchListState,
+                    onSearchRemote = viewModel::searchRemote,
+                    onImportPlaylistUrl = viewModel::importPlaylistUrl,
+                    onClearImportStatus = viewModel::clearImportStatus,
+                    onCacheTrackOffline = viewModel::cacheTrackOffline,
                     onPlayTrack = viewModel::playTrack,
                     onToggleFavorite = viewModel::toggleFavorite
                 )
@@ -82,6 +90,8 @@ fun VesperApp(
                 VesperTab.LIBRARY -> LibraryScreen(
                     allTracks = uiState.allTracks,
                     musicFolders = uiState.musicFolders,
+                    playlists = uiState.playlists,
+                    offlineCacheMbText = uiState.offlineCacheMbText,
                     isScanningFolder = uiState.isScanningFolder,
                     currentTrackId = uiState.currentTrack?.id,
                     listState = libraryListState,
@@ -119,6 +129,8 @@ fun VesperApp(
                     onAutoplayChange = viewModel::setAutoplayQueue,
                     onAudioFocusChange = viewModel::setAudioFocusBehavior,
                     onRescanFolders = viewModel::rescanAllFolders,
+                    offlineCacheMbText = uiState.offlineCacheMbText,
+                    onClearOfflineCache = viewModel::clearOfflineCache,
                     onCacheLimitChange = viewModel::setOfflineCacheLimitGb,
                     onWifiOnlyChange = viewModel::setWifiOnlyDownloads,
                     onSwipeToSkipChange = viewModel::setSwipeArtworkToSkip,
@@ -249,6 +261,9 @@ fun VesperApp(
             // Optional Connections Sheet
             if (uiState.isConnectionsSheetOpen) {
                 ConnectionsSheet(
+                    connections = uiState.connections,
+                    onConnect = viewModel::connectService,
+                    onSignOut = viewModel::signOutService,
                     onDismiss = { viewModel.setConnectionsSheetOpen(false) }
                 )
             }

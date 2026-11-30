@@ -23,6 +23,8 @@ data class Track(
     val durationMs: Long,
     val artworkUrl: String?,
     val mediaUri: String? = null,
+    val sourceUrl: String? = null,
+    val localCachePath: String? = null,
     val codec: String,
     val sampleRateHz: Int? = null,
     val bitDepth: Int? = null,
