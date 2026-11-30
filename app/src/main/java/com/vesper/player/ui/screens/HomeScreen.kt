@@ -1,5 +1,6 @@
 package com.vesper.player.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,9 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.vesper.player.R
 import com.vesper.player.domain.model.Artist
 import com.vesper.player.domain.model.HomeFilter
 import com.vesper.player.domain.model.Track
@@ -78,11 +82,24 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Vesper",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = tokens.textPrimary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.vesper_logo),
+                        contentDescription = "Vesper logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                    )
+                    Text(
+                        text = "Vesper",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = tokens.textPrimary
+                    )
+                }
 
                 VesperGlassSurface(
                     shape = RoundedCornerShape(50),
