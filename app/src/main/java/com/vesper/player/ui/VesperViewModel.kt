@@ -309,6 +309,14 @@ class VesperViewModel @Inject constructor(
         playbackController.setOnTrackEndedListener {
             onTrackCompleted()
         }
+        playbackController.setOnStreamForbiddenListener { trackId, resumePosMs ->
+            val track = (uiState.value.allTracks + uiState.value.remoteSearchResults)
+                .firstOrNull { it.id == trackId }
+                ?: uiState.value.currentTrack
+            if (track != null) {
+                playTrackAt(track.copy(mediaUri = null), startPositionMs = resumePosMs)
+            }
+        }
     }
 
     private fun observeFeedPreferences() {
@@ -404,6 +412,10 @@ class VesperViewModel @Inject constructor(
     }
 
     fun playTrack(track: Track) {
+        playTrackAt(track, 0L)
+    }
+
+    fun playTrackAt(track: Track, startPositionMs: Long) {
         viewModelScope.launch {
             // Prefer cached local file if present, else existing mediaUri, else resolve stream URL
             val trackWithSource = if (track.mediaUri.isNullOrBlank() && track.sourceUrl.isNullOrBlank()) {
@@ -456,13 +468,13 @@ class VesperViewModel @Inject constructor(
             trackDao.markPlayed(playableTrack.id, System.currentTimeMillis())
 
             val queue = (listOf(playableTrack) + uiState.value.allTracks).distinctBy { it.id }
-            playbackController.playQueue(queue, playableTrack.id)
+            playbackController.playQueue(queue, playableTrack.id, startPositionMs)
 
             _local.update {
                 it.copy(
                     currentTrackId = playableTrack.id,
                     isPlaying = true,
-                    playbackPositionMs = 0L
+                    playbackPositionMs = startPositionMs
                 )
             }
 

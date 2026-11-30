@@ -292,8 +292,8 @@ class AccountlessStreamRepository @Inject constructor(
         if (track.sourceType == AudioSourceType.YOUTUBE_MUSIC) {
             val videoId = Regex("""[?&]v=([a-zA-Z0-9_-]{11})""").find(pageUrl)?.groupValues?.getOrNull(1)
             if (videoId != null) {
-                resolveViaIosPlayer(videoId)?.let { return@withContext it }
-                resolveViaAndroidVrPlayer(videoId)?.let { return@withContext it }
+                resolveViaIosPlayer(videoId)?.takeIf { verifyStreamUrl(it.streamUrl) }?.let { return@withContext it }
+                resolveViaAndroidVrPlayer(videoId)?.takeIf { verifyStreamUrl(it.streamUrl) }?.let { return@withContext it }
             }
         }
 
@@ -312,7 +312,7 @@ class AccountlessStreamRepository @Inject constructor(
             )
         }.getOrNull()
 
-        if (newPipeStream != null) return@withContext newPipeStream
+        if (newPipeStream != null && verifyStreamUrl(newPipeStream.streamUrl)) return@withContext newPipeStream
 
         // Last resort for YouTube: SoundCloud stream fallback
         if (track.sourceType == AudioSourceType.YOUTUBE_MUSIC) {
@@ -463,6 +463,37 @@ class AccountlessStreamRepository @Inject constructor(
                 bitrateKbps = bitrate
             )
         }.getOrNull()
+    }
+
+    private fun verifyStreamUrl(url: String): Boolean {
+        return runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgentForStreamUrl(url))
+                .header("Range", "bytes=0-1")
+                .build()
+            downloader.okHttpClient.newCall(req).execute().use { resp ->
+                resp.code in 200..299
+            }
+        }.getOrDefault(false)
+    }
+
+    companion object {
+        fun userAgentForStreamUrl(url: String): String {
+            val parsed = runCatching { android.net.Uri.parse(url) }.getOrNull()
+            val host = parsed?.host.orEmpty()
+            val clientParam = parsed?.getQueryParameter("c")?.uppercase()
+            return when {
+                host.contains("googlevideo.com") && clientParam == "IOS" ->
+                    "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+                host.contains("googlevideo.com") && clientParam == "ANDROID_VR" ->
+                    "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+                host.contains("googlevideo.com") && clientParam == "ANDROID" ->
+                    "com.google.android.youtube/19.29.37 (Linux; U; Android 11) gzip"
+                else ->
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            }
+        }
     }
 
     private fun scoreAudioStream(stream: AudioStream): Int {

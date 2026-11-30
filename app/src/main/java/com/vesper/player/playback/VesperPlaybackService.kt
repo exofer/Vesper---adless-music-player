@@ -19,6 +19,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.vesper.player.MainActivity
+import com.vesper.player.data.remote.AccountlessStreamRepository
 import dagger.hilt.android.AndroidEntryPoint
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -42,16 +43,7 @@ class VesperPlaybackService : MediaSessionService() {
             .followRedirects(true)
             .addInterceptor { chain ->
                 val req = chain.request()
-                val host = req.url.host
-                val clientParam = req.url.queryParameter("c")?.uppercase()
-                val ua = when {
-                    host.contains("googlevideo.com") && clientParam == "IOS" ->
-                        "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
-                    host.contains("googlevideo.com") && clientParam == "ANDROID_VR" ->
-                        "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
-                    else ->
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-                }
+                val ua = AccountlessStreamRepository.userAgentForStreamUrl(req.url.toString())
                 chain.proceed(req.newBuilder().header("User-Agent", ua).build())
             }
             .build()

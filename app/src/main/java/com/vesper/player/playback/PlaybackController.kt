@@ -49,6 +49,8 @@ class PlaybackController @Inject constructor(
     val snapshot: StateFlow<PlaybackStateSnapshot> = _snapshot.asStateFlow()
 
     private var onTrackEndedCallback: (() -> Unit)? = null
+    private var onStreamForbiddenCallback: ((trackId: String, positionMs: Long) -> Unit)? = null
+    private var lastForbiddenRetryTrackId: String? = null
 
     init {
         connectService()
@@ -57,6 +59,10 @@ class PlaybackController @Inject constructor(
 
     fun setOnTrackEndedListener(listener: () -> Unit) {
         onTrackEndedCallback = listener
+    }
+
+    fun setOnStreamForbiddenListener(listener: (trackId: String, positionMs: Long) -> Unit) {
+        onStreamForbiddenCallback = listener
     }
 
     private fun connectService() {
@@ -117,6 +123,12 @@ class PlaybackController @Inject constructor(
                                 .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
                                 .firstOrNull()
                                 ?.responseCode
+                            val activeId = _snapshot.value.activeTrackId
+                            if (httpCode == 403 && activeId != null && lastForbiddenRetryTrackId != activeId) {
+                                lastForbiddenRetryTrackId = activeId
+                                onStreamForbiddenCallback?.invoke(activeId, _snapshot.value.positionMs)
+                                return
+                            }
                             val detail = if (httpCode != null) {
                                 "HTTP $httpCode (${error.errorCodeName})"
                             } else {
@@ -158,7 +170,10 @@ class PlaybackController @Inject constructor(
         }
     }
 
-    fun playQueue(tracks: List<Track>, startTrackId: String) {
+    fun playQueue(tracks: List<Track>, startTrackId: String, startPositionMs: Long = 0L) {
+        if (lastForbiddenRetryTrackId != startTrackId) {
+            lastForbiddenRetryTrackId = null
+        }
         val playable = tracks.filter { !it.mediaUri.isNullOrBlank() }
         val startTarget = tracks.firstOrNull { it.id == startTrackId }
 
@@ -191,14 +206,14 @@ class PlaybackController @Inject constructor(
         val items = playable.map { it.toMediaItem() }
         val startIndex = playable.indexOfFirst { it.id == startTrackId }.coerceAtLeast(0)
 
-        controller.setMediaItems(items, startIndex, 0L)
+        controller.setMediaItems(items, startIndex, startPositionMs.coerceAtLeast(0L))
         controller.prepare()
         controller.play()
 
         _snapshot.value = PlaybackStateSnapshot(
             activeTrackId = startTrackId,
             isPlaying = true,
-            positionMs = 0L,
+            positionMs = startPositionMs.coerceAtLeast(0L),
             durationMs = startTarget?.durationMs ?: 0L,
             usingRealPlayer = true,
             errorMessage = null
