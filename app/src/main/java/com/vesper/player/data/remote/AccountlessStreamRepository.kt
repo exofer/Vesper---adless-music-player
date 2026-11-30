@@ -260,11 +260,34 @@ class AccountlessStreamRepository @Inject constructor(
 
         if (newPipeStream != null) return@withContext newPipeStream
 
-        // Fallback for YouTube: InnerTube ANDROID_VR player endpoint
+        // Fallback for YouTube: InnerTube ANDROID_VR player endpoint, then SoundCloud stream fallback
         if (track.sourceType == AudioSourceType.YOUTUBE_MUSIC) {
             val videoId = Regex("""[?&]v=([a-zA-Z0-9_-]{11})""").find(pageUrl)?.groupValues?.getOrNull(1)
             if (videoId != null) {
-                return@withContext resolveViaAndroidVrPlayer(videoId)
+                resolveViaAndroidVrPlayer(videoId)?.let { return@withContext it }
+            }
+            val scFallback = runCatching {
+                val extractor = ServiceList.SoundCloud.getSearchExtractor("${track.title} ${track.artist}")
+                SearchInfo.getInfo(extractor).relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+                    .firstOrNull()
+                    ?.url
+            }.getOrNull()
+            if (!scFallback.isNullOrBlank()) {
+                val scStream = runCatching {
+                    val info = StreamInfo.getInfo(ServiceList.SoundCloud, scFallback)
+                    val best = info.audioStreams
+                        .filter { !it.content.isNullOrBlank() }
+                        .maxByOrNull { scoreAudioStream(it) }
+                    best?.let {
+                        ResolvedStream(
+                            streamUrl = it.content,
+                            codec = it.format?.name?.uppercase() ?: "OPUS",
+                            bitrateKbps = it.averageBitrate.takeIf { br -> br > 0 }
+                        )
+                    }
+                }.getOrNull()
+                if (scStream != null) return@withContext scStream
             }
         }
         null
