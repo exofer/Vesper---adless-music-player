@@ -90,6 +90,7 @@ fun VesperApp(
 
                 VesperTab.LIBRARY -> LibraryScreen(
                     allTracks = uiState.allTracks,
+                    artists = uiState.artists,
                     musicFolders = uiState.musicFolders,
                     playlists = uiState.playlists,
                     offlineCacheMbText = uiState.offlineCacheMbText,
@@ -97,6 +98,8 @@ fun VesperApp(
                     currentTrackId = uiState.currentTrack?.id,
                     listState = libraryListState,
                     onAddMusicFolder = viewModel::addMusicFolder,
+                    onRemoveMusicFolder = viewModel::removeMusicFolder,
+                    onOpenArtist = viewModel::openArtistDetail,
                     onPlayTrack = viewModel::playTrack,
                     onToggleFavorite = viewModel::toggleFavorite
                 )
@@ -138,6 +141,9 @@ fun VesperApp(
                     onDoubleTapFavChange = viewModel::setDoubleTapArtworkToFavorite,
                     onBlurLyricsChange = viewModel::setBlurInactiveLyricsLines,
                     onLyricsTextSizeChange = viewModel::setLyricsTextSize,
+                    backupStatusMessage = uiState.backupStatusMessage,
+                    onExportBackup = viewModel::exportBackup,
+                    onImportBackup = viewModel::importBackup,
                     onOpenConnections = { viewModel.setConnectionsSheetOpen(true) }
                 )
             }

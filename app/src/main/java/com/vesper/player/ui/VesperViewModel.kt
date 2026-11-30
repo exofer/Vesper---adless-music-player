@@ -10,6 +10,7 @@ import com.vesper.player.data.local.LocalLibraryScanner
 import com.vesper.player.data.local.OfflineCacheManager
 import com.vesper.player.data.local.PlaylistDao
 import com.vesper.player.data.local.PlaylistEntity
+import com.vesper.player.data.local.PortableBackupRepository
 import com.vesper.player.data.local.TrackDao
 import com.vesper.player.data.local.toDomain
 import com.vesper.player.data.local.toEntity
@@ -74,6 +75,7 @@ data class VesperUiState(
     val offlineCacheBytes: Long = 0L,
     val isImportingPlaylist: Boolean = false,
     val importStatusMessage: String? = null,
+    val backupStatusMessage: String? = null,
     val isFetchingLyrics: Boolean = false,
     val currentTrack: Track? = SampleLibrary.tracks.firstOrNull(),
     val isPlaying: Boolean = false,
@@ -142,6 +144,7 @@ private data class LocalEphemeralState(
     val remoteSearchError: String? = null,
     val isImportingPlaylist: Boolean = false,
     val importStatusMessage: String? = null,
+    val backupStatusMessage: String? = null,
     val isFetchingLyrics: Boolean = false,
     val activeArtistDetail: Artist? = null,
     val isConnectionsSheetOpen: Boolean = false
@@ -174,6 +177,7 @@ class VesperViewModel @Inject constructor(
     private val playlistImporter: PlaylistImporterRepository,
     private val lyricsRepository: LrclibLyricsRepository,
     private val offlineCacheManager: OfflineCacheManager,
+    private val portableBackupRepository: PortableBackupRepository,
     private val playbackController: PlaybackController,
     private val dspProcessor: VesperDspAudioProcessor
 ) : ViewModel() {
@@ -249,6 +253,7 @@ class VesperViewModel @Inject constructor(
             offlineCacheBytes = data.cacheBytes,
             isImportingPlaylist = local.isImportingPlaylist,
             importStatusMessage = local.importStatusMessage,
+            backupStatusMessage = local.backupStatusMessage,
             isFetchingLyrics = local.isFetchingLyrics,
             currentTrack = currentTrack,
             isPlaying = effectiveIsPlaying,
@@ -641,6 +646,40 @@ class VesperViewModel @Inject constructor(
             _local.update { it.copy(isScanningFolder = true) }
             folders.forEach { localScanner.rescanFolder(it.treeUri) }
             _local.update { it.copy(isScanningFolder = false) }
+        }
+    }
+
+    fun removeMusicFolder(treeUri: String) {
+        viewModelScope.launch {
+            folderDao.deleteFolder(treeUri)
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            val result = portableBackupRepository.exportToUri(uri)
+            _local.update {
+                it.copy(
+                    backupStatusMessage = result.fold(
+                        onSuccess = { msg -> msg },
+                        onFailure = { err -> err.message ?: "Backup export failed" }
+                    )
+                )
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            val result = portableBackupRepository.importFromUri(uri)
+            _local.update {
+                it.copy(
+                    backupStatusMessage = result.fold(
+                        onSuccess = { msg -> msg },
+                        onFailure = { err -> err.message ?: "Backup import failed" }
+                    )
+                )
+            }
         }
     }
 

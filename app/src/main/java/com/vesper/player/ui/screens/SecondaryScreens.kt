@@ -381,6 +381,7 @@ fun SearchScreen(
 @Composable
 fun LibraryScreen(
     allTracks: List<Track>,
+    artists: List<Artist>,
     musicFolders: List<FolderEntity>,
     playlists: List<PlaylistEntity>,
     offlineCacheMbText: String,
@@ -388,6 +389,8 @@ fun LibraryScreen(
     currentTrackId: String?,
     listState: LazyListState,
     onAddMusicFolder: (Uri) -> Unit,
+    onRemoveMusicFolder: (String) -> Unit,
+    onOpenArtist: (Artist) -> Unit,
     onPlayTrack: (Track) -> Unit,
     onToggleFavorite: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -395,6 +398,15 @@ fun LibraryScreen(
     val tokens = LocalVesperTokens.current
     val segments = listOf("Tracks", "Artists", "Albums", "Playlists", "Folders")
     var selectedSegment by remember { mutableStateOf("Tracks") }
+
+    val albums = remember(allTracks) {
+        allTracks.groupBy { it.album to it.artist }
+            .map { (key, tracks) -> Triple(key.first, key.second, tracks) }
+            .sortedBy { it.first }
+    }
+    val totalPlays = remember(allTracks) { allTracks.sumOf { it.playCount } }
+    val losslessCount = remember(allTracks) { allTracks.count { it.isLossless } }
+    val favoritesCount = remember(allTracks) { allTracks.count { it.isFavorite } }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -433,6 +445,20 @@ fun LibraryScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
+            }
+        }
+
+        item(key = "library_stats") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = VesperSpacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)
+            ) {
+                LibraryStatCard("Tracks", "${allTracks.size}", Modifier.weight(1f))
+                LibraryStatCard("Lossless", "$losslessCount", Modifier.weight(1f))
+                LibraryStatCard("Favorites", "$favoritesCount", Modifier.weight(1f))
+                LibraryStatCard("Plays", "$totalPlays", Modifier.weight(1f))
             }
         }
 
@@ -499,6 +525,80 @@ fun LibraryScreen(
         }
 
         when (selectedSegment) {
+            "Artists" -> {
+                items(artists, key = { "lib_art_${it.id}" }) { artist ->
+                    VesperGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = VesperSpacing.lg)
+                            .clickable { onOpenArtist(artist) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = VesperSpacing.lg, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = artist.primaryGenre,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            Text(
+                                text = "${artist.trackCount} tracks",
+                                style = MaterialTheme.typography.labelMedium.tabular(),
+                                color = tokens.accent
+                            )
+                        }
+                    }
+                }
+            }
+            "Albums" -> {
+                items(albums, key = { "lib_alb_${it.first}_${it.second}" }) { (album, artist, tracks) ->
+                    VesperGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = VesperSpacing.lg)
+                            .clickable { tracks.firstOrNull()?.let(onPlayTrack) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = VesperSpacing.lg, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = album,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = artist,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                            Text(
+                                text = "${tracks.size} tracks",
+                                style = MaterialTheme.typography.labelMedium.tabular(),
+                                color = tokens.accent
+                            )
+                        }
+                    }
+                }
+            }
             "Folders" -> {
                 items(musicFolders, key = { it.treeUri }) { folder ->
                     VesperGlassSurface(
@@ -514,15 +614,26 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = folder.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "${folder.trackCount} tracks",
+                                    style = MaterialTheme.typography.labelMedium.tabular(),
+                                    color = tokens.accent
+                                )
+                            }
                             Text(
-                                text = folder.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = "${folder.trackCount} tracks",
-                                style = MaterialTheme.typography.labelMedium.tabular(),
-                                color = tokens.accent
+                                text = "Remove",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.textSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onRemoveMusicFolder(folder.treeUri) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -530,12 +641,16 @@ fun LibraryScreen(
             }
             "Playlists" -> {
                 items(playlists, key = { it.id }) { playlist ->
-                    val count = decodeTrackIdsJson(playlist.trackIdsJson).size
+                    val ids = decodeTrackIdsJson(playlist.trackIdsJson)
                     VesperGlassSurface(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = VesperSpacing.lg)
+                            .clickable {
+                                val firstTrack = allTracks.firstOrNull { it.id in ids }
+                                if (firstTrack != null) onPlayTrack(firstTrack)
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -557,7 +672,7 @@ fun LibraryScreen(
                                 )
                             }
                             Text(
-                                text = "$count tracks",
+                                text = "${ids.size} tracks",
                                 style = MaterialTheme.typography.labelMedium.tabular(),
                                 color = tokens.accent
                             )
@@ -576,6 +691,35 @@ fun LibraryScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LibraryStatCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalVesperTokens.current
+    VesperGlassSurface(
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.tabular(),
+                color = tokens.textPrimary
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.textTertiary
+            )
         }
     }
 }

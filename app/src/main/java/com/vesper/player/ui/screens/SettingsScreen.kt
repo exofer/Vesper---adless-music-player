@@ -1,5 +1,8 @@
 package com.vesper.player.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -86,10 +89,25 @@ fun SettingsScreen(
     onDoubleTapFavChange: (Boolean) -> Unit,
     onBlurLyricsChange: (Boolean) -> Unit,
     onLyricsTextSizeChange: (LyricsTextSize) -> Unit,
+    backupStatusMessage: String?,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
     onOpenConnections: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalVesperTokens.current
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) onExportBackup(uri)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportBackup(uri)
+    }
 
     fun showSection(category: SettingsCategory): Boolean =
         selectedCategory == SettingsCategory.ALL || selectedCategory == category
@@ -518,7 +536,44 @@ fun SettingsScreen(
                                 color = tokens.accent
                             )
                         }
-                        SettingsInfoRow("Portable JSON Backup", "Export / Import in Milestone 4")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Portable JSON Backup",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = backupStatusMessage ?: "Playlists, EQ presets, favorites & appearance",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (backupStatusMessage != null) tokens.accent else tokens.textSecondary
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(VesperSpacing.sm)) {
+                                Text(
+                                    text = "Export",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = tokens.accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { exportBackupLauncher.launch("vesper-backup.json") }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                                Text(
+                                    text = "Import",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = tokens.textPrimary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { importBackupLauncher.launch(arrayOf("application/json")) }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
