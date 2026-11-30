@@ -31,12 +31,12 @@ class ChunkedDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
+        closeChunk()
         baseSpec = dataSpec
         position = dataSpec.position
 
         val total = dataSpec.uri.getQueryParameter("clen")?.toLongOrNull()
-        // Pass through explicit bounded reads (e.g. ExoPlayer MP4 moov/sidx seek probes) untouched
-        if (total == null || dataSpec.length != C.LENGTH_UNSET.toLong()) {
+        if (total == null) {
             passthrough = true
             val opened = upstream.open(dataSpec)
             chunkOpen = true

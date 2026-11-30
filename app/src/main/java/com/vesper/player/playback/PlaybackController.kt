@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.vesper.player.domain.model.Track
@@ -112,9 +113,18 @@ class PlaybackController @Inject constructor(
                         }
 
                         override fun onPlayerError(error: PlaybackException) {
+                            val httpCode = generateSequence<Throwable>(error) { it.cause }
+                                .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                                .firstOrNull()
+                                ?.responseCode
+                            val detail = if (httpCode != null) {
+                                "HTTP $httpCode (${error.errorCodeName})"
+                            } else {
+                                error.errorCodeName
+                            }
                             _snapshot.value = _snapshot.value.copy(
                                 isPlaying = false,
-                                errorMessage = "Audio playback failed: ${error.errorCodeName}"
+                                errorMessage = "Audio playback failed: $detail"
                             )
                         }
                     })
