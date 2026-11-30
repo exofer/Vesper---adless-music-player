@@ -156,6 +156,9 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET lastPlayedEpochMs = NULL")
     suspend fun clearRecentlyPlayed()
+
+    @Query("DELETE FROM tracks WHERE id LIKE 'trk_%'")
+    suspend fun deleteSampleTracks()
 }
 
 @Dao

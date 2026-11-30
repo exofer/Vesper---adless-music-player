@@ -414,12 +414,12 @@ private fun AtmosphereGlassPage(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Says",
+                        text = "Vesper Glass Preview",
                         style = MaterialTheme.typography.titleMedium,
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "Nils Frahm • FLAC 24-bit",
+                        text = "Live frosted blur & surface depth",
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.textSecondary
                     )

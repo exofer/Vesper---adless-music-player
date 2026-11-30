@@ -3,7 +3,6 @@ package com.vesper.player.ui
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.vesper.player.data.SampleLibrary
 import com.vesper.player.data.local.FolderDao
 import com.vesper.player.data.local.FolderEntity
 import com.vesper.player.data.local.LocalLibraryScanner
@@ -69,11 +68,11 @@ data class VesperUiState(
     val selectedTab: VesperTab = VesperTab.HOME,
     val selectedHomeFilter: HomeFilter = HomeFilter.ALL,
     val selectedSettingsCategory: SettingsCategory = SettingsCategory.ALL,
-    val allTracks: List<Track> = SampleLibrary.tracks,
+    val allTracks: List<Track> = emptyList(),
     val remoteSearchResults: List<Track> = emptyList(),
     val isSearchingRemote: Boolean = false,
     val remoteSearchError: String? = null,
-    val artists: List<Artist> = SampleLibrary.artists,
+    val artists: List<Artist> = emptyList(),
     val musicFolders: List<FolderEntity> = emptyList(),
     val playlists: List<PlaylistEntity> = emptyList(),
     val connections: List<ConnectionState> = emptyList(),
@@ -83,9 +82,10 @@ data class VesperUiState(
     val backupStatusMessage: String? = null,
     val playbackErrorMessage: String? = null,
     val isFetchingLyrics: Boolean = false,
-    val currentTrack: Track? = SampleLibrary.tracks.firstOrNull(),
+    val isLoadingHomeFeed: Boolean = false,
+    val currentTrack: Track? = null,
     val isPlaying: Boolean = false,
-    val playbackPositionMs: Long = 48_000L,
+    val playbackPositionMs: Long = 0L,
     val isNowPlayingExpanded: Boolean = false,
     val isFullScreenLyricsOpen: Boolean = false,
     val isEqSheetOpen: Boolean = false,
@@ -137,9 +137,9 @@ private data class LocalEphemeralState(
     val selectedTab: VesperTab = VesperTab.HOME,
     val selectedHomeFilter: HomeFilter = HomeFilter.ALL,
     val selectedSettingsCategory: SettingsCategory = SettingsCategory.ALL,
-    val currentTrackId: String? = SampleLibrary.tracks.firstOrNull()?.id,
+    val currentTrackId: String? = null,
     val isPlaying: Boolean = false,
-    val playbackPositionMs: Long = 48_000L,
+    val playbackPositionMs: Long = 0L,
     val isNowPlayingExpanded: Boolean = false,
     val isFullScreenLyricsOpen: Boolean = false,
     val isEqSheetOpen: Boolean = false,
@@ -196,11 +196,12 @@ class VesperViewModel @Inject constructor(
 
     private val _local = MutableStateFlow(LocalEphemeralState())
     private val _homeFeedShelves = MutableStateFlow<List<HomeFeedShelf>>(emptyList())
+    private val _isLoadingHomeFeed = MutableStateFlow(false)
     private var sleepTimerJob: Job? = null
     private var searchJob: Job? = null
 
     private val tracksFlow = trackDao.observeAllTracks().map { entities ->
-        if (entities.isEmpty()) SampleLibrary.tracks else entities.map { it.toDomain() }
+        entities.map { it.toDomain() }
     }
 
     private val prefsFlow = combine(
@@ -230,14 +231,15 @@ class VesperViewModel @Inject constructor(
         playbackController.snapshot
     ) { local, prefs, data, playerSnap ->
         val shelfTracks = _homeFeedShelves.value.flatMap { it.tracks }
-        val allKnownTracks = (data.tracks + local.remoteSearchResults + shelfTracks).distinctBy { it.id }
+        val combinedLibraryTracks = (data.tracks + shelfTracks).distinctBy { it.id }
+        val allKnownTracks = (combinedLibraryTracks + local.remoteSearchResults).distinctBy { it.id }
         val effectiveTrackId = if (playerSnap.usingRealPlayer && playerSnap.activeTrackId != null) {
             playerSnap.activeTrackId
         } else {
             local.currentTrackId
         }
         val rawTrack = allKnownTracks.firstOrNull { it.id == effectiveTrackId }
-            ?: data.tracks.firstOrNull()
+            ?: combinedLibraryTracks.firstOrNull()
         val currentTrack = if (rawTrack != null && playerSnap.usingRealPlayer && playerSnap.durationMs > 0L) {
             rawTrack.copy(durationMs = playerSnap.durationMs)
         } else {
@@ -246,7 +248,7 @@ class VesperViewModel @Inject constructor(
         val effectiveIsPlaying = if (playerSnap.usingRealPlayer) playerSnap.isPlaying else local.isPlaying
         val effectivePosition = if (playerSnap.usingRealPlayer) playerSnap.positionMs else local.playbackPositionMs
 
-        val derivedArtists = data.tracks
+        val derivedArtists = combinedLibraryTracks
             .groupBy { it.artist }
             .map { (name, artistTracks) ->
                 Artist(
@@ -263,11 +265,11 @@ class VesperViewModel @Inject constructor(
             selectedTab = local.selectedTab,
             selectedHomeFilter = local.selectedHomeFilter,
             selectedSettingsCategory = local.selectedSettingsCategory,
-            allTracks = data.tracks,
+            allTracks = combinedLibraryTracks,
             remoteSearchResults = local.remoteSearchResults,
             isSearchingRemote = local.isSearchingRemote,
             remoteSearchError = local.remoteSearchError,
-            artists = if (derivedArtists.isNotEmpty()) derivedArtists else SampleLibrary.artists,
+            artists = derivedArtists,
             musicFolders = data.folders,
             playlists = data.playlists,
             connections = prefs.connections,
@@ -277,6 +279,7 @@ class VesperViewModel @Inject constructor(
             backupStatusMessage = local.backupStatusMessage,
             playbackErrorMessage = playerSnap.errorMessage,
             isFetchingLyrics = local.isFetchingLyrics,
+            isLoadingHomeFeed = _isLoadingHomeFeed.value,
             currentTrack = currentTrack,
             isPlaying = effectiveIsPlaying,
             playbackPositionMs = effectivePosition,
@@ -302,7 +305,7 @@ class VesperViewModel @Inject constructor(
     )
 
     init {
-        seedDatabaseIfEmpty()
+        purgeLegacySampleTracks()
         observeDspSettings()
         observeFeedPreferences()
         startPreviewTicker()
@@ -326,22 +329,18 @@ class VesperViewModel @Inject constructor(
                 tracksFlow
             ) { prefs, tracks -> prefs to tracks }
                 .collect { (prefs, tracks) ->
-                    if (!prefs.showPickedForYouShelf && !prefs.showGenreMixesShelf) {
-                        _homeFeedShelves.value = emptyList()
-                    } else {
-                        _homeFeedShelves.value = runCatching {
-                            homeFeedRepository.generateLocalizedShelves(prefs, tracks)
-                        }.getOrDefault(emptyList())
-                    }
+                    _isLoadingHomeFeed.value = true
+                    _homeFeedShelves.value = runCatching {
+                        homeFeedRepository.generateLocalizedShelves(prefs, tracks)
+                    }.getOrDefault(emptyList())
+                    _isLoadingHomeFeed.value = false
                 }
         }
     }
 
-    private fun seedDatabaseIfEmpty() {
+    private fun purgeLegacySampleTracks() {
         viewModelScope.launch {
-            if (trackDao.getTrackCount() == 0) {
-                trackDao.upsertTracks(SampleLibrary.tracks.map { it.toEntity() })
-            }
+            trackDao.deleteSampleTracks()
         }
     }
 

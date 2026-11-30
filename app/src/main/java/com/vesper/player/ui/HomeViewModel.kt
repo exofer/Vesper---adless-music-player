@@ -2,7 +2,6 @@ package com.vesper.player.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.vesper.player.data.SampleLibrary
 import com.vesper.player.data.local.TrackDao
 import com.vesper.player.data.local.toDomain
 import com.vesper.player.data.preferences.FeedPreferencesRepository
@@ -59,7 +58,7 @@ class HomeViewModel @Inject constructor(
                 feedPreferencesRepository.feedPreferences.distinctUntilChanged(),
                 localTracksFlow
             ) { prefs, entities ->
-                val tracks = if (entities.isEmpty()) SampleLibrary.tracks else entities.map { it.toDomain() }
+                val tracks = entities.map { it.toDomain() }
                 prefs to tracks
             }.collect { (prefs, tracks) ->
                 if (!prefs.showPickedForYouShelf && !prefs.showGenreMixesShelf) {
@@ -80,7 +79,7 @@ class HomeViewModel @Inject constructor(
             _isLoading.value = true
             val prefs = uiState.value.feedPreferences
             _shelves.value = runCatching {
-                homeFeedRepository.generateLocalizedShelves(prefs, SampleLibrary.tracks)
+                homeFeedRepository.generateLocalizedShelves(prefs, emptyList())
             }.getOrDefault(_shelves.value)
             _isLoading.value = false
         }

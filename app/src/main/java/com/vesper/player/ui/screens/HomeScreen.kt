@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -214,7 +215,7 @@ fun HomeScreen(
         }
 
         // Separate Artists Section
-        if (uiState.feedPreferences.showArtistsShelf) {
+        if (uiState.feedPreferences.showArtistsShelf && uiState.artists.isNotEmpty()) {
             item(key = "artists") {
                 Column(verticalArrangement = Arrangement.spacedBy(VesperSpacing.md)) {
                     Text(
@@ -265,14 +266,46 @@ fun HomeScreen(
             }
         }
 
-        items(uiState.filteredTracks, key = { "lib_${it.id}" }) { track ->
-            TrackRowItem(
-                track = track,
-                isActive = track.id == uiState.currentTrack?.id,
-                onClick = { onPlayTrack(track) },
-                onToggleFavorite = { onToggleFavorite(track.id) },
-                modifier = Modifier.padding(horizontal = VesperSpacing.lg)
-            )
+        if (uiState.isLoadingHomeFeed && uiState.filteredTracks.isEmpty()) {
+            item(key = "loading_feed") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = VesperSpacing.lg, vertical = VesperSpacing.lg),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = tokens.accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Pulling songs for your feed…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.textSecondary
+                    )
+                }
+            }
+        } else if (uiState.filteredTracks.isEmpty()) {
+            item(key = "empty_feed") {
+                Text(
+                    text = "No tracks yet — search YouTube Music / SoundCloud or add a local folder.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textTertiary,
+                    modifier = Modifier.padding(horizontal = VesperSpacing.lg, vertical = VesperSpacing.md)
+                )
+            }
+        } else {
+            items(uiState.filteredTracks, key = { "lib_${it.id}" }) { track ->
+                TrackRowItem(
+                    track = track,
+                    isActive = track.id == uiState.currentTrack?.id,
+                    onClick = { onPlayTrack(track) },
+                    onToggleFavorite = { onToggleFavorite(track.id) },
+                    modifier = Modifier.padding(horizontal = VesperSpacing.lg)
+                )
+            }
         }
     }
 }
