@@ -1,5 +1,6 @@
 package com.vesper.player.data.remote
 
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.internal.http.HttpMethod
@@ -7,6 +8,8 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -14,7 +17,12 @@ import javax.inject.Singleton
 @Singleton
 class VesperNewPipeDownloader @Inject constructor() : Downloader() {
 
+    private val ipv4FirstDns = Dns { hostname ->
+        Dns.SYSTEM.lookup(hostname).sortedBy { it is Inet6Address }
+    }
+
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(ipv4FirstDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)

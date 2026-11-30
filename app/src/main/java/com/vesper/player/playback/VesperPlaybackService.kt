@@ -20,6 +20,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.vesper.player.MainActivity
 import com.vesper.player.data.remote.AccountlessStreamRepository
+import com.vesper.player.data.remote.VesperNewPipeDownloader
 import dagger.hilt.android.AndroidEntryPoint
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -32,12 +33,15 @@ class VesperPlaybackService : MediaSessionService() {
     @Inject
     lateinit var dspProcessor: VesperDspAudioProcessor
 
+    @Inject
+    lateinit var downloader: VesperNewPipeDownloader
+
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
 
-        val streamHttpClient = OkHttpClient.Builder()
+        val streamHttpClient = downloader.okHttpClient.newBuilder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
