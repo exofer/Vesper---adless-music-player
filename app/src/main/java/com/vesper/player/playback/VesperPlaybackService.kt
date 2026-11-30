@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -41,16 +42,20 @@ class VesperPlaybackService : MediaSessionService() {
             .addInterceptor { chain ->
                 val req = chain.request()
                 val host = req.url.host
-                val ua = if (host.contains("googlevideo.com")) {
-                    "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
-                } else {
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                val clientParam = req.url.queryParameter("c")?.uppercase()
+                val ua = when {
+                    host.contains("googlevideo.com") && clientParam == "IOS" ->
+                        "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+                    host.contains("googlevideo.com") && clientParam == "ANDROID_VR" ->
+                        "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+                    else ->
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                 }
                 chain.proceed(req.newBuilder().header("User-Agent", ua).build())
             }
             .build()
 
-        val httpDataSourceFactory = OkHttpDataSource.Factory(streamHttpClient)
+        val httpDataSourceFactory = ChunkedDataSource.Factory(OkHttpDataSource.Factory(streamHttpClient))
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -72,10 +77,23 @@ class VesperPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                15 * 60 * 1000,
+                500,
+                2_000
+            )
+            .setTargetBufferBytes(8 * 1024 * 1024)
+            .setBackBuffer(30_000, true)
+            .build()
+
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
         val launchIntent = Intent(this, MainActivity::class.java)

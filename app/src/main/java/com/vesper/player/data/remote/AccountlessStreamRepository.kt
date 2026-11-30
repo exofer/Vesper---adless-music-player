@@ -243,7 +243,16 @@ class AccountlessStreamRepository @Inject constructor(
             AudioSourceType.LOCAL -> return@withContext null
         }
 
-        // Primary: NewPipeExtractor StreamInfo
+        // Primary for YouTube: iOS 20.10.4 player endpoint (direct unencrypted AAC stream URLs)
+        if (track.sourceType == AudioSourceType.YOUTUBE_MUSIC) {
+            val videoId = Regex("""[?&]v=([a-zA-Z0-9_-]{11})""").find(pageUrl)?.groupValues?.getOrNull(1)
+            if (videoId != null) {
+                resolveViaIosPlayer(videoId)?.let { return@withContext it }
+                resolveViaAndroidVrPlayer(videoId)?.let { return@withContext it }
+            }
+        }
+
+        // Fallback: NewPipeExtractor StreamInfo
         val newPipeStream = runCatching {
             val info = StreamInfo.getInfo(service, pageUrl)
             val bestAudio = info.audioStreams
@@ -260,12 +269,8 @@ class AccountlessStreamRepository @Inject constructor(
 
         if (newPipeStream != null) return@withContext newPipeStream
 
-        // Fallback for YouTube: InnerTube ANDROID_VR player endpoint, then SoundCloud stream fallback
+        // Last resort for YouTube: SoundCloud stream fallback
         if (track.sourceType == AudioSourceType.YOUTUBE_MUSIC) {
-            val videoId = Regex("""[?&]v=([a-zA-Z0-9_-]{11})""").find(pageUrl)?.groupValues?.getOrNull(1)
-            if (videoId != null) {
-                resolveViaAndroidVrPlayer(videoId)?.let { return@withContext it }
-            }
             val scFallback = runCatching {
                 val extractor = ServiceList.SoundCloud.getSearchExtractor("${track.title} ${track.artist}")
                 SearchInfo.getInfo(extractor).relatedItems
@@ -291,6 +296,70 @@ class AccountlessStreamRepository @Inject constructor(
             }
         }
         null
+    }
+
+    private fun resolveViaIosPlayer(videoId: String): ResolvedStream? {
+        return runCatching {
+            val clientVersion = "20.10.4"
+            val userAgent = "com.google.ios.youtube/$clientVersion (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            val payload = """
+                {
+                  "context": {
+                    "client": {
+                      "clientName": "IOS",
+                      "clientVersion": "$clientVersion",
+                      "deviceMake": "Apple",
+                      "deviceModel": "iPhone16,2",
+                      "osName": "iPhone",
+                      "osVersion": "18.3.2.22D82",
+                      "hl": "en",
+                      "gl": "US"
+                    }
+                  },
+                  "videoId": "$videoId",
+                  "contentCheckOk": true,
+                  "racyCheckOk": true
+                }
+            """.trimIndent()
+
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header("User-Agent", userAgent)
+                .header("X-Youtube-Client-Name", "5")
+                .header("X-Youtube-Client-Version", clientVersion)
+                .build()
+
+            val body = downloader.okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                resp.body?.string().orEmpty()
+            }
+
+            val root = json.parseToJsonElement(body).jsonObject
+            val status = root["playabilityStatus"]?.jsonObject?.get("status")?.jsonPrimitive?.content
+            if (status != "OK") return@runCatching null
+
+            val formats = root["streamingData"]?.jsonObject?.get("adaptiveFormats")?.jsonArray
+                ?: return@runCatching null
+
+            val audioFormat = formats
+                .map { it.jsonObject }
+                .filter {
+                    val mime = it["mimeType"]?.jsonPrimitive?.content.orEmpty()
+                    val url = it["url"]?.jsonPrimitive?.content
+                    mime.startsWith("audio/mp4") && !url.isNullOrBlank()
+                }
+                .maxByOrNull { it["bitrate"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0 }
+                ?: return@runCatching null
+
+            val streamUrl = audioFormat["url"]?.jsonPrimitive?.content ?: return@runCatching null
+            val bitrate = audioFormat["bitrate"]?.jsonPrimitive?.content?.toIntOrNull()?.div(1000)
+            ResolvedStream(
+                streamUrl = streamUrl,
+                codec = "AAC",
+                bitrateKbps = bitrate
+            )
+        }.getOrNull()
     }
 
     private fun resolveViaAndroidVrPlayer(videoId: String): ResolvedStream? {
